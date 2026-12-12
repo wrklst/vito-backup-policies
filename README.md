@@ -45,6 +45,7 @@ need what the Backups page needs: read access to list, the right to manage the s
 | `GET` | `/` | The backups of the server with their policy, number of files and last file |
 | `POST` | `/sites/{site}` | Give a site its backups and policy. Existing backups of the same path or database are taken over |
 | `PUT` | `/backups/{backup}` | Put an existing backup under a policy, or change its policy |
+| `POST` | `/backups/{backup}/run` | Take a backup now, for example after its last run failed |
 | `POST` | `/prune` | Apply the policies of the server now. With `dry_run` it only tells what would be deleted |
 
 `POST /sites/{site}` takes:

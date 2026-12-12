@@ -2,6 +2,7 @@
 
 namespace App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers;
 
+use App\Actions\Backup\RunBackup;
 use App\Enums\BackupFileStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Backup;
@@ -39,7 +40,7 @@ class PolicyController extends Controller
             'site' => $policies->get($backup->id)?->site_id,
             'policy' => ($policy = $policies->get($backup->id)) ? ['daily' => $policy->daily, 'weekly' => $policy->weekly, 'monthly' => $policy->monthly, 'yearly' => $policy->yearly] : null,
             'files' => $backup->files()->where('status', BackupFileStatus::CREATED)->count(),
-            'last_file' => ($last = $backup->files()->orderByDesc('id')->first()) ? ['status' => $last->status->value, 'size' => $last->size, 'created_at' => $last->created_at->toIso8601String()] : null,
+            'last_file' => ($last = $backup->files()->orderByDesc('id')->first()) ? ['id' => $last->id, 'status' => $last->status->value, 'message' => $last->message, 'size' => $last->size, 'created_at' => $last->created_at->toIso8601String()] : null,
         ])->values()]);
     }
 
@@ -61,6 +62,25 @@ class PolicyController extends Controller
         $policy = app(ApplyPolicy::class)->toBackup($backup, $request->all());
 
         return response()->json(['id' => $backup->id, 'keeps' => $policy->describe()]);
+    }
+
+    /**
+     * Take a backup now, as "Run" on Vito's Backups page does. For a backup whose last run failed, or before a
+     * change to the site.
+     */
+    public function run(Project $project, Server $server, Backup $backup): JsonResponse
+    {
+        $this->prepare($project, $server);
+        abort_unless($backup->server_id === $server->id, 404, 'Backup not found in server');
+        $this->authorize('update', $backup);
+
+        if ($backup->files()->where('status', BackupFileStatus::CREATING)->exists()) {
+            return response()->json(['id' => $backup->id, 'started' => false, 'message' => 'A backup is being taken already.'], 409);
+        }
+
+        $file = app(RunBackup::class)->run($backup);
+
+        return response()->json(['id' => $backup->id, 'started' => true, 'file' => $file->id]);
     }
 
     public function prune(Request $request, Project $project, Server $server): JsonResponse

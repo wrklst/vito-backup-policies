@@ -31,6 +31,7 @@ class Plugin extends AbstractPlugin
             Route::get('/', [PolicyController::class, 'index'])->middleware('ability:read');
             Route::post('/sites/{site}', [PolicyController::class, 'site'])->middleware('ability:write')->whereNumber('site');
             Route::put('/backups/{backup}', [PolicyController::class, 'backup'])->middleware('ability:write')->whereNumber('backup');
+            Route::post('/backups/{backup}/run', [PolicyController::class, 'run'])->middleware('ability:write')->whereNumber('backup');
             Route::post('/prune', [PolicyController::class, 'prune'])->middleware('ability:write');
         });
 

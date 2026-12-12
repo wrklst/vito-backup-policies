@@ -205,3 +205,19 @@ test('pruning runs every hour', function (): void {
 
     expect($events)->not->toBeEmpty()->and($events->first()->expression)->toBe('23 * * * *');
 });
+
+test('a backup can be taken now, the reason of a failed run is told, and no second run is started beside a running one', function (): void {
+    $backup = Backup::factory()->create(['server_id' => $this->server->id, 'storage_id' => $this->storage->id, 'database_id' => $this->database->id]);
+    $failed = backupFile($backup, 0, BackupFileStatus::FAILED);
+    $failed->forceFill(['message' => 'upload failed: could not connect'])->save();
+
+    $this->getJson($this->base)->assertOk()->assertJsonPath('data.0.last_file.status', 'failed')->assertJsonPath('data.0.last_file.message', 'upload failed: could not connect');
+
+    $this->postJson("{$this->base}/backups/{$backup->id}/run")->assertOk()->assertJsonPath('started', true);
+
+    expect($backup->files()->where('status', BackupFileStatus::CREATING)->count())->toBe(1);
+
+    $this->postJson("{$this->base}/backups/{$backup->id}/run")->assertStatus(409)->assertJsonPath('started', false);
+
+    expect($backup->files()->count())->toBe(2);
+});
