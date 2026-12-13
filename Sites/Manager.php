@@ -24,7 +24,7 @@ use Throwable;
  */
 class Manager
 {
-    public const string VERSION = '0.2.0';
+    public const string VERSION = '0.2.1';
 
     /**
      * When the nightly round starts, in the timezone Vito runs in.

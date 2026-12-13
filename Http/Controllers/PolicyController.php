@@ -2,6 +2,7 @@
 
 namespace App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers;
 
+use App\Actions\Backup\ManageBackup;
 use App\Actions\Backup\RunBackup;
 use App\Enums\BackupFileStatus;
 use App\Http\Controllers\Controller;
@@ -113,6 +114,27 @@ class PolicyController extends Controller
         $file = app(RunBackup::class)->run($backup);
 
         return response()->json(['id' => $backup->id, 'started' => true, 'file' => $file->id]);
+    }
+
+    /**
+     * Delete one of Vito's own backups with its files in the storage, as "Delete" on Vito's Backups page does. For
+     * the move to the backups the plugin takes itself.
+     */
+    public function destroy(Project $project, Server $server, Backup $backup): JsonResponse
+    {
+        $this->prepare($project, $server);
+        abort_unless($backup->server_id === $server->id, 404, 'Backup not found in server');
+        $this->authorize('delete', $backup);
+
+        if ($backup->files()->where('status', BackupFileStatus::CREATING)->exists()) {
+            return response()->json(['id' => $backup->id, 'deleted' => false, 'message' => 'A backup is being taken. Delete it when that is done.'], 409);
+        }
+
+        $files = $backup->files()->count();
+        BackupPolicy::query()->where('backup_id', $backup->id)->delete();
+        app(ManageBackup::class)->delete($backup);
+
+        return response()->json(['id' => $backup->id, 'deleted' => true, 'files' => $files]);
     }
 
     public function prune(Request $request, Project $project, Server $server): JsonResponse

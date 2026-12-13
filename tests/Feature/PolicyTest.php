@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\BackupFileStatus;
+use App\Enums\BackupStatus;
+use App\Jobs\Backup\DeleteJob;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
@@ -229,4 +231,31 @@ test('a backup can be taken now, the reason of a failed run is told, and no seco
     $this->postJson("{$this->base}/backups/{$backup->id}/run")->assertStatus(409)->assertJsonPath('started', false);
 
     expect($backup->files()->count())->toBe(2);
+});
+
+test('one of vito\'s own backups is deleted with its files and its policy, but not while it is being taken', function (): void {
+    $backup = Backup::factory()->create(['server_id' => $this->server->id, 'storage_id' => $this->storage->id, 'database_id' => $this->database->id]);
+    BackupPolicy::query()->create(['backup_id' => $backup->id, 'site_id' => $this->site->id]);
+    $running = backupFile($backup, 0, BackupFileStatus::CREATING);
+
+    $this->deleteJson("{$this->base}/backups/{$backup->id}")->assertStatus(409)->assertJsonPath('deleted', false);
+    expect(BackupPolicy::query()->where('backup_id', $backup->id)->exists())->toBeTrue();
+
+    $running->forceFill(['status' => BackupFileStatus::CREATED])->save();
+    $this->deleteJson("{$this->base}/backups/{$backup->id}")->assertOk()->assertJsonPath('deleted', true)->assertJsonPath('files', 1);
+
+    expect(BackupPolicy::query()->where('backup_id', $backup->id)->exists())->toBeFalse()
+        ->and($backup->refresh()->status)->toBe(BackupStatus::DELETING);
+    Queue::assertPushed(DeleteJob::class);
+});
+
+test('auto deployment of a site is switched over the api, and only for a site that comes from a repository', function (): void {
+    $address = "/api/projects/{$this->server->project_id}/servers/{$this->server->id}/sites/{$this->site->id}/auto-deployment";
+    $this->site->update(['source_control_id' => null]);
+
+    $this->putJson($address, ['enabled' => true])->assertStatus(422);
+
+    // A site of another server is not found under this one.
+    $other = Server::factory()->create(['user_id' => $this->user->id, 'project_id' => $this->server->project_id]);
+    $this->putJson("/api/projects/{$this->server->project_id}/servers/{$other->id}/sites/{$this->site->id}/auto-deployment")->assertNotFound();
 });

@@ -60,6 +60,11 @@ looks for them), `excludes` (paths inside the site that are left out, such as `w
 An archive holds `manifest.json` (what was backed up), `contents` (numbers to check against), `database/<name>.sql.gz`
 and `files/`. It can be unpacked with `tar` anywhere.
 
+### Auto deployment
+
+Not a backup, but equally missing in Vito's API: `PUT /api/projects/{project}/servers/{server}/sites/{site}/auto-deployment`
+with `enabled` (true or false) switches the deployment on every push on or off for a site that comes from a repository.
+
 ## Policies for Vito's own backups
 
 The first version of the plugin worked on the backups Vito takes itself: it creates them through an API and decides

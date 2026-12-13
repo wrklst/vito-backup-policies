@@ -9,6 +9,7 @@ use App\Plugins\RegisterServerFeatureAction;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Console\PruneCommand;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Console\TickCommand;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\AutoDeploymentController;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\PolicyController;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupController;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupPageController;
@@ -55,6 +56,10 @@ class Plugin extends AbstractPlugin
             Route::get('/restores/{restore}', [SiteBackupController::class, 'restoreStatus'])->middleware('ability:read')->whereNumber('restore');
         });
 
+        Route::middleware(['api', 'auth:sanctum', 'can-see-project'])
+            ->put('api/projects/{project}/servers/{server}/sites/{site}/auto-deployment', [AutoDeploymentController::class, 'update'])
+            ->middleware('ability:write')->whereNumber('site');
+
         Route::middleware(['web', 'auth', 'has-project'])->prefix(SiteBackupPageController::PATH)->group(function (): void {
             Route::get('/', [SiteBackupPageController::class, 'index']);
             Route::post('/servers/{server}/enable', [SiteBackupPageController::class, 'enableServer'])->whereNumber('server');
@@ -69,6 +74,7 @@ class Plugin extends AbstractPlugin
             Route::post('/sites/{site}', [PolicyController::class, 'site'])->middleware('ability:write')->whereNumber('site');
             Route::put('/backups/{backup}', [PolicyController::class, 'backup'])->middleware('ability:write')->whereNumber('backup');
             Route::post('/backups/{backup}/run', [PolicyController::class, 'run'])->middleware('ability:write')->whereNumber('backup');
+            Route::delete('/backups/{backup}', [PolicyController::class, 'destroy'])->middleware('ability:write')->whereNumber('backup');
             Route::post('/prune', [PolicyController::class, 'prune'])->middleware('ability:write');
         });
 

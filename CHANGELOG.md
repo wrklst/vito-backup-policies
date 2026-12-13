@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- `DELETE …/backup-policies/backups/{backup}` deletes one of Vito's own backups with its files in the storage, for
+  the move to the backups the plugin takes itself.
+- `PUT /api/projects/{project}/servers/{server}/sites/{site}/auto-deployment` with `enabled` switches the auto
+  deployment of a site on or off, which Vito only offers on the page of the site.
+
 ## 0.2.0
 
 Backups of whole sites, taken by the plugin itself instead of through Vito's backups.
