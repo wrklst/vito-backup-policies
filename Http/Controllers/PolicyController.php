@@ -6,8 +6,10 @@ use App\Actions\Backup\RunBackup;
 use App\Enums\BackupFileStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Backup;
+use App\Models\BackupFile;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\Site;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Actions\ApplyPolicy;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Actions\Prune;
@@ -15,6 +17,8 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\BackupPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Vito's API has nothing for backups. These endpoints add what a tool needs to set them up: list the backups of a
@@ -40,8 +44,36 @@ class PolicyController extends Controller
             'site' => $policies->get($backup->id)?->site_id,
             'policy' => ($policy = $policies->get($backup->id)) ? ['daily' => $policy->daily, 'weekly' => $policy->weekly, 'monthly' => $policy->monthly, 'yearly' => $policy->yearly] : null,
             'files' => $backup->files()->where('status', BackupFileStatus::CREATED)->count(),
-            'last_file' => ($last = $backup->files()->orderByDesc('id')->first()) ? ['id' => $last->id, 'status' => $last->status->value, 'message' => $last->message, 'size' => $last->size, 'created_at' => $last->created_at->toIso8601String()] : null,
+            'last_file' => ($last = $backup->files()->orderByDesc('id')->first()) ? ['id' => $last->id, 'status' => $last->status->value, 'message' => $last->message, 'log' => $last->status === BackupFileStatus::FAILED ? $this->failureLog($last) : null, 'size' => $last->size, 'created_at' => $last->created_at->toIso8601String()] : null,
         ])->values()]);
+    }
+
+    /**
+     * What the server answered when a run failed. Vito only records "SSH command failed with an error" with the
+     * backup; the reason (a file tar could not read, a refused upload) is in the log of the command.
+     */
+    private function failureLog(BackupFile $file): ?string
+    {
+        try {
+            $logs = ServerLog::query()
+                ->where('server_id', $file->backup->server_id)
+                ->where('is_remote', false)
+                ->whereBetween('created_at', [$file->created_at->copy()->subSeconds(5), $file->updated_at->copy()->addSeconds(5)])
+                ->orderByDesc('id')->limit(40)->get();
+
+            foreach ($logs as $log) {
+                $content = (string) $log->getContent(40);
+
+                // Backups of one server run side by side; the log of this run names its archive.
+                if (str_contains($content, $file->name)) {
+                    return Str::limit((string) preg_replace('/(AWS_[A-Z_]+=|password=|secret=)\S+/i', '$1…', $content), 3000);
+                }
+            }
+        } catch (Throwable) {
+            // The log is an aid. Without it the list still answers.
+        }
+
+        return null;
     }
 
     public function site(Request $request, Project $project, Server $server, Site $site): JsonResponse

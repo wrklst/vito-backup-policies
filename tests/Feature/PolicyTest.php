@@ -6,6 +6,7 @@ use App\Models\BackupFile;
 use App\Models\Database;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\StorageProvider;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Console\PruneCommand;
@@ -212,6 +213,14 @@ test('a backup can be taken now, the reason of a failed run is told, and no seco
     $failed->forceFill(['message' => 'upload failed: could not connect'])->save();
 
     $this->getJson($this->base)->assertOk()->assertJsonPath('data.0.last_file.status', 'failed')->assertJsonPath('data.0.last_file.message', 'upload failed: could not connect');
+
+    // What the server said is told as well, from the log that names the archive of this run, without secrets.
+    ServerLog::log($this->server, 'compress-other', "Archive path: /home/vito/another-archive.tar.gz\ntar: Exiting with failure status");
+    ServerLog::log($this->server, 'compress', "Archive path: /home/vito/{$failed->name}.tar.gz\nexport AWS_SECRET_ACCESS_KEY=abc123\ntar: site/wp-content/cache/x: file changed as we read it");
+
+    $log = $this->getJson($this->base)->assertOk()->json('data.0.last_file.log');
+
+    expect($log)->toContain('file changed as we read it')->toContain($failed->name)->not->toContain('abc123')->not->toContain('another-archive');
 
     $this->postJson("{$this->base}/backups/{$backup->id}/run")->assertOk()->assertJsonPath('started', true);
 
