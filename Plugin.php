@@ -13,6 +13,7 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\AutoDeploymentCo
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\PolicyController;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupController;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupPageController;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Middleware\InjectBackupsPage;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\ServerFeatures\OpenSiteBackups;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
@@ -51,6 +52,7 @@ class Plugin extends AbstractPlugin
             Route::post('/sites/{site}/run', [SiteBackupController::class, 'start'])->middleware('ability:write')->whereNumber('site');
             Route::get('/sites/{site}/runs', [SiteBackupController::class, 'runs'])->middleware('ability:read')->whereNumber('site');
             Route::get('/runs/{run}', [SiteBackupController::class, 'show'])->middleware('ability:read')->whereNumber('run');
+            Route::get('/runs/{run}/download', [SiteBackupController::class, 'download'])->middleware('ability:write')->whereNumber('run');
             Route::delete('/runs/{run}', [SiteBackupController::class, 'destroy'])->middleware('ability:write')->whereNumber('run');
             Route::post('/runs/{run}/restore', [SiteBackupController::class, 'restore'])->middleware('ability:write')->whereNumber('run');
             Route::get('/restores/{restore}', [SiteBackupController::class, 'restoreStatus'])->middleware('ability:read')->whereNumber('restore');
@@ -66,6 +68,7 @@ class Plugin extends AbstractPlugin
             Route::post('/sites/{site}/plan', [SiteBackupPageController::class, 'plan'])->whereNumber('site');
             Route::post('/sites/{site}/run', [SiteBackupPageController::class, 'run'])->whereNumber('site');
             Route::post('/runs/{run}/restore', [SiteBackupPageController::class, 'restore'])->whereNumber('run');
+            Route::get('/runs/{run}/download', [SiteBackupPageController::class, 'download'])->whereNumber('run');
         });
 
         // The same middleware and abilities as the endpoints of Vito's own API.
@@ -77,6 +80,12 @@ class Plugin extends AbstractPlugin
             Route::delete('/backups/{backup}', [PolicyController::class, 'destroy'])->middleware('ability:write')->whereNumber('backup');
             Route::post('/prune', [PolicyController::class, 'prune'])->middleware('ability:write');
         });
+
+        // The script is also loaded on the sign-in page (see InjectBackupsPage), so it is served without a session.
+        Route::middleware(['web'])->get(SiteBackupPageController::PATH.'/assets/{stamp}/{file}', [SiteBackupPageController::class, 'file'])
+            ->where(['stamp' => '[a-f0-9]{10}', 'file' => '[a-z-]+\.js']);
+
+        app('router')->pushMiddlewareToGroup('web', InjectBackupsPage::class);
 
         Route::getRoutes()->refreshNameLookups();
         Route::getRoutes()->refreshActionLookups();

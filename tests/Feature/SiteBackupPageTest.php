@@ -7,6 +7,8 @@ use App\Models\Site;
 use App\Models\StorageProvider;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupPageController;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Middleware\InjectBackupsPage;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
@@ -65,4 +67,53 @@ test('sites of other projects cannot be backed up or restored from the page', fu
     $this->get('/site-backups')->assertOk()->assertDontSee('foreign.example');
     $this->post("/site-backups/sites/{$foreign->id}/run")->assertNotFound();
     $this->post("/site-backups/servers/{$stranger->id}/enable", ['storage' => $this->storage->id])->assertNotFound();
+});
+
+test('vito pages load the script that shows the backups on vito\'s backups pages, also the sign-in page', function (): void {
+    $this->get('/servers')->assertOk()
+        ->assertSee(InjectBackupsPage::MARKER, false)
+        ->assertSee(SiteBackupPageController::asset('backups.js'), false)
+        ->assertInertia(fn ($page) => $page->component('servers/index'));
+
+    // The plugin's own page does not load it: it runs inside the frame.
+    $this->get('/site-backups?embed=1')->assertOk()->assertDontSee(InjectBackupsPage::MARKER, false)->assertSee('own backups of single databases', false);
+
+    auth()->logout();
+
+    $this->get('/login')->assertOk()->assertSee(InjectBackupsPage::MARKER, false);
+
+    $response = $this->get(SiteBackupPageController::asset('backups.js'))->assertOk();
+    expect($response->headers->get('Content-Type'))->toStartWith('text/javascript');
+    $this->get('/site-backups/assets/0123456789/..%2FPlugin.php')->assertNotFound();
+});
+
+test('inside the backups page of a server only that server is shown, and forms come back to the same view', function (): void {
+    SSH::fake('started');
+    $other = Server::factory()->create(['user_id' => $this->user->id, 'project_id' => $this->server->project_id, 'name' => 'other-server']);
+    Site::factory()->create(['server_id' => $other->id, 'domain' => 'elsewhere.example']);
+
+    $this->get('/site-backups')->assertOk()->assertSee('shop.example')->assertSee('elsewhere.example');
+    $this->get("/site-backups?embed=1&server={$this->server->id}")->assertOk()->assertSee('shop.example')->assertDontSee('elsewhere.example')
+        ->assertSee("/site-backups/servers/{$this->server->id}/enable?embed=1&amp;server={$this->server->id}", false);
+
+    $this->post("/site-backups/servers/{$this->server->id}/enable?embed=1&server={$this->server->id}", ['storage' => $this->storage->id])
+        ->assertRedirect("/site-backups?embed=1&server={$this->server->id}");
+});
+
+test('the archive of a backup is downloaded through a signed link of the storage, by those who may change the server', function (): void {
+    $run = backupOnPage($this->site, $this->storage);
+
+    $this->get('/site-backups')->assertOk()->assertSee("/site-backups/runs/{$run->id}/download", false);
+
+    $location = $this->get("/site-backups/runs/{$run->id}/download")->assertRedirect()->headers->get('Location');
+
+    expect($location)->toContain('s3.example.test')->toContain('vito/site-backups/x/0.tar.gz')->toContain('X-Amz-Signature=')->toContain('X-Amz-Expires=3600')
+        ->toContain(rawurlencode('attachment; filename="0.tar.gz"'))
+        // The secret itself is never part of the link.
+        ->not->toContain('s3cr3t');
+
+    // A backup of a server of somebody else is not found.
+    $stranger = Server::factory()->create(['user_id' => User::factory()->create()->id, 'project_id' => Project::factory()->create()->id]);
+    $foreign = backupOnPage(Site::factory()->create(['server_id' => $stranger->id, 'domain' => 'foreign.example']), $this->storage);
+    $this->get("/site-backups/runs/{$foreign->id}/download")->assertNotFound();
 });

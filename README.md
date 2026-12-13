@@ -35,8 +35,14 @@ minutes, three times a night at most, and the project is notified.
 first. The archive is fetched and unpacked beside the site and only then put in place; files the backup does not
 have are removed, paths the plan leaves out are left alone, and the databases are emptied and filled from the dump.
 
-**Where.** The page `/site-backups` in Vito lists every site with its backups (also reachable under the features of
-a server: Site Backups → Open). Storage providers of the types S3 (and compatible) and local are supported.
+**Where.** On Vito's own Backups pages: "Backups" in the main navigation lists every site of every server, "Backups"
+in the menu of a server the sites of that server. The plugin's page is shown there inside Vito's layout; Vito's own
+list of backups is one link away. The page also has an address of its own, `/site-backups`.
+
+**Download.** Every backup can be downloaded from the page as one `.tar.gz`, through a signed link of the S3 storage
+that is good for an hour.
+
+Storage providers of the types S3 (and compatible) and local are supported.
 
 ### API
 
@@ -49,6 +55,7 @@ Below `/api/projects/{project}/servers/{server}/site-backups`, with an API key o
 | `POST` | `/sites/{site}/run` | Take a backup now |
 | `GET` | `/sites/{site}/runs` | The backups of the site |
 | `GET` | `/runs/{run}` | One backup with its log |
+| `GET` | `/runs/{run}/download` | A signed link to download the archive from the storage, good for an hour |
 | `DELETE` | `/runs/{run}` | Delete a backup and its archive |
 | `POST` | `/runs/{run}/restore` | Restore it. Needs `confirm` with the domain; `what` is `all`, `files` or `database` |
 | `GET` | `/restores/{restore}` | How a restore is doing, with its log |

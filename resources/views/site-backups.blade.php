@@ -3,6 +3,8 @@
     use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
 
     $base = url('/site-backups');
+    // Inside Vito's layout the page runs in a frame and shows one server; every form has to come back to that.
+    $suffix = $query === [] ? '' : '?'.http_build_query($query);
     $size = function (?int $bytes): string {
         if ($bytes === null) { return '–'; }
         foreach (['B', 'KB', 'MB', 'GB', 'TB'] as $unit) { if ($bytes < 1024 || $unit === 'TB') { return ($unit === 'B' ? $bytes : number_format($bytes, $bytes < 10 ? 1 : 0)).' '.$unit; } $bytes /= 1024; }
@@ -15,6 +17,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     @if ($busy)
         <meta http-equiv="refresh" content="8">
+    @endif
+    @if ($embed)
+        <style>body { background: transparent !important; } main { padding-top: 20px !important; }</style>
+        <script>
+            // Inside Vito's page, that page decides the appearance, also when it is switched while this is open.
+            try {
+                const theirs = window.parent.document.documentElement;
+                const follow = () => document.documentElement.classList.toggle('dark', theirs.classList.contains('dark'));
+                new MutationObserver(follow).observe(theirs, { attributes: true, attributeFilter: ['class'] });
+                document.addEventListener('DOMContentLoaded', follow);
+            } catch (e) {}
+        </script>
     @endif
     <title>Site Backups · {{ config('app.name', 'VitoDeploy') }}</title>
     <script>
@@ -38,8 +52,14 @@
         a { color: inherit; }
         .muted { color: var(--muted); }
         .btn { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+        .btn { text-decoration: none; }
         .btn:hover { background: var(--row); }
         .btn-primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+        /* A filled button keeps its colours when hovered; the plain hover would put dark text on a dark ground. */
+        .btn-primary:hover { background: var(--accent); color: var(--accent-text); opacity: .85; }
+        .btn[disabled] { opacity: .5; cursor: default; }
+        .btn[disabled]:hover { background: var(--card); }
+        .btn-primary[disabled]:hover { background: var(--accent); opacity: .5; }
         .btn-danger { color: var(--bad-text); }
         .btn:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
         select, input[type=text] { height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; }
@@ -68,11 +88,15 @@
 </head>
 <body>
 <main>
-    <h1>Site Backups</h1>
+    <h1>{{ $embed ? 'Backups' : 'Site Backups' }}</h1>
     <p class="muted" style="margin-top:4px">One archive per site and night with its files and its databases, taken from a copy so nothing changes while it is packed. The nightly round starts at {{ $startsAt }}; the sites of a server are backed up one after the other.</p>
 
     @if (session('site-backups.status'))
         <p class="notice" role="status">{{ session('site-backups.status') }}</p>
+    @endif
+
+    @if ($embed)
+        <p class="muted" style="margin-top:8px">These are the backups of whole sites. <a href="#" onclick="window.parent.postMessage('site-backups:native', location.origin); return false;">Vito's own backups of single databases and directories</a> are still there.</p>
     @endif
 
     @forelse ($servers as $server)
@@ -83,7 +107,7 @@
         <h2>
             <span>{{ $server->name }} <span class="muted" style="font-weight:400">· {{ $server->project?->name }}</span></span>
             @if ($unplanned->isNotEmpty() && $available->isNotEmpty())
-                <form method="post" action="{{ $base }}/servers/{{ $server->id }}/enable" class="restore">
+                <form method="post" action="{{ $base }}/servers/{{ $server->id }}/enable{{ $suffix }}" class="restore">
                     @csrf
                     <label class="muted" for="storage-{{ $server->id }}" style="font-weight:400">{{ $unplanned->count() }} {{ Str::plural('site', $unplanned->count()) }} without backup</label>
                     <select name="storage" id="storage-{{ $server->id }}">
@@ -129,11 +153,11 @@
                         @if ($canChange($site))
                             <div class="tools">
                                 @if ($plan)
-                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/run">@csrf<button class="btn btn-primary" @disabled($last?->isOpen())>Back up now</button></form>
-                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan">@csrf<input type="hidden" name="enabled" value="{{ $plan->enabled ? 0 : 1 }}"><button class="btn">{{ $plan->enabled ? 'Pause nightly backups' : 'Resume nightly backups' }}</button></form>
+                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/run{{ $suffix }}">@csrf<button class="btn btn-primary" @disabled($last?->isOpen())>Back up now</button></form>
+                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}">@csrf<input type="hidden" name="enabled" value="{{ $plan->enabled ? 0 : 1 }}"><button class="btn">{{ $plan->enabled ? 'Pause nightly backups' : 'Resume nightly backups' }}</button></form>
                                     <span class="muted">Keeps {{ $plan->describe() }}.</span>
                                 @elseif ($available->isNotEmpty())
-                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan" class="restore">
+                                    <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}" class="restore">
                                         @csrf
                                         <select name="storage" aria-label="Storage for {{ $site->domain }}">
                                             @foreach ($available as $storage)
@@ -160,7 +184,7 @@
 
                         @if ($list->where('status', SiteRun::CREATED)->isNotEmpty())
                             <table style="margin-top:12px">
-                                <thead><tr><th>Backup</th><th>Size</th><th>Holds</th><th>Restore</th></tr></thead>
+                                <thead><tr><th>Backup</th><th>Size</th><th>Holds</th><th>Download</th><th>Restore</th></tr></thead>
                                 <tbody>
                                 @foreach ($list->where('status', SiteRun::CREATED)->take(40) as $run)
                                     <tr>
@@ -169,7 +193,12 @@
                                         <td>{{ number_format((int) $run->files) }} files<br><span class="muted">{{ collect($run->databases)->map(fn ($db) => "{$db['name']} ({$db['tables']} tables)")->implode(', ') ?: 'no database' }}</span></td>
                                         <td>
                                             @if ($canChange($site))
-                                                <form method="post" action="{{ $base }}/runs/{{ $run->id }}/restore" class="restore">
+                                                <a class="btn" href="{{ $base }}/runs/{{ $run->id }}/download{{ $suffix }}" target="_blank" rel="noopener" title="Download the archive ({{ $size($run->size) }}) from the storage">Download</a>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if ($canChange($site))
+                                                <form method="post" action="{{ $base }}/runs/{{ $run->id }}/restore{{ $suffix }}" class="restore">
                                                     @csrf
                                                     <select name="what" aria-label="What to restore"><option value="all">Files and database</option><option value="files">Files only</option><option value="database">Database only</option></select>
                                                     <input type="text" name="confirm" placeholder="type {{ $site->domain }}" aria-label="Type the domain to confirm" autocomplete="off">
@@ -181,7 +210,7 @@
                                 @endforeach
                                 </tbody>
                             </table>
-                            <p class="muted" style="margin-top:8px">A restore replaces what the site has now with what the backup holds. The present state is backed up first.</p>
+                            <p class="muted" style="margin-top:8px">A download is one .tar.gz with the files in <code>files/</code> and the databases in <code>database/</code>. A restore replaces what the site has now with what the backup holds; the present state is backed up first.</p>
                         @endif
                     </div>
                 </details>

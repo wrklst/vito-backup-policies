@@ -10,12 +10,14 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Download;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Target;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * The page of the plugin in Vito: every site with its backups, a backup or a restore at the press of a button.
@@ -28,10 +30,13 @@ class SiteBackupPageController extends Controller
     {
         app(SchemaManager::class)->ensureInstalled();
 
-        $servers = $request->user()->allServers()->with(['project', 'sites'])->orderBy('name')->get();
+        $servers = $request->user()->allServers()->with(['project', 'sites'])->orderBy('name')
+            // Inside the Backups page of one server only that server is shown.
+            ->when($request->filled('server'), fn ($query) => $query->where('servers.id', $request->integer('server')))
+            ->get();
         $sites = $servers->flatMap->sites->pluck('id');
         $plans = SitePlan::query()->whereIn('site_id', $sites)->get()->keyBy('site_id');
-        $runs = SiteRun::query()->whereIn('site_id', $sites)->orderByDesc('id')->get()->groupBy('site_id');
+        $runs = SiteRun::query()->whereIn('site_id', $sites)->orderByDesc('created_at')->orderByDesc('id')->get()->groupBy('site_id');
         $restores = SiteRestore::query()->whereIn('site_id', $sites)->orderByDesc('id')->get()->groupBy('site_id');
 
         return view()->file(dirname(__DIR__, 2).'/resources/views/site-backups.blade.php', [
@@ -43,7 +48,28 @@ class SiteBackupPageController extends Controller
             'canChange' => fn (Site $site): bool => (bool) $request->user()->can('update', [$site, $site->server]),
             'busy' => $runs->flatten()->contains(fn (SiteRun $run): bool => $run->isOpen()) || $restores->flatten()->contains(fn (SiteRestore $restore): bool => $restore->isOpen()),
             'startsAt' => Manager::STARTS_AT.' '.config('app.timezone'),
+            'embed' => $request->boolean('embed'),
+            'query' => array_filter(['embed' => $request->boolean('embed') ? 1 : null, 'server' => $request->filled('server') ? $request->integer('server') : null]),
         ]);
+    }
+
+    /**
+     * The address of a static file of the plugin, with a stamp of the file so browsers fetch a new version after an update.
+     */
+    public static function asset(string $file): string
+    {
+        $path = dirname(__DIR__, 2).'/resources/assets/'.$file;
+
+        return url('/'.self::PATH.'/assets/'.substr(md5((string) @filemtime($path).$file), 0, 10).'/'.$file);
+    }
+
+    public function file(string $stamp, string $file): BinaryFileResponse
+    {
+        $path = dirname(__DIR__, 2).'/resources/assets/'.basename($file);
+
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, ['Content-Type' => 'text/javascript; charset=UTF-8', 'Cache-Control' => 'public, max-age=31536000, immutable']);
     }
 
     /**
@@ -112,6 +138,22 @@ class SiteBackupPageController extends Controller
         return $this->back("{$run->domain} is being restored from the backup of {$run->created_at?->toDayDateTimeString()}. The present state is backed up first.");
     }
 
+    /**
+     * Download the archive of a backup: the browser is sent to a signed link of the storage.
+     */
+    public function download(Request $request, int $run): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+
+        $run = SiteRun::query()->whereIn('server_id', $request->user()->allServers()->select('servers.id'))->with(['storage', 'server'])->findOrFail($run);
+        // An archive holds the database of the site with everything in it: for those who may change the site.
+        abort_unless($run->server !== null && $request->user()->can('update', $run->server), 403);
+
+        $url = Download::url($run);
+
+        return $url !== null ? redirect()->away($url) : $this->back('This backup cannot be downloaded from here: its storage is a directory on the server and hands out no links.');
+    }
+
     private function changeable(Request $request, int $site): Site
     {
         app(SchemaManager::class)->ensureInstalled();
@@ -124,6 +166,9 @@ class SiteBackupPageController extends Controller
 
     private function back(string $message): RedirectResponse
     {
-        return redirect()->to(url('/'.self::PATH))->with('site-backups.status', $message);
+        // Inside Vito's layout the page runs in a frame and shows one server; both have to survive a form.
+        $query = array_filter(['embed' => request()->boolean('embed') ? 1 : null, 'server' => request()->filled('server') ? request()->integer('server') : null]);
+
+        return redirect()->to(url('/'.self::PATH).($query === [] ? '' : '?'.http_build_query($query)))->with('site-backups.status', $message);
     }
 }

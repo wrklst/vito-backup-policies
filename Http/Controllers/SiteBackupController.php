@@ -10,6 +10,7 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Download;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,7 +26,7 @@ class SiteBackupController extends Controller
         $this->authorize('view', [$server]);
 
         $plans = SitePlan::query()->where('server_id', $server->id)->get()->keyBy('site_id');
-        $runs = SiteRun::query()->where('server_id', $server->id)->orderByDesc('id')->get()->groupBy('site_id');
+        $runs = SiteRun::query()->where('server_id', $server->id)->orderByDesc('created_at')->orderByDesc('id')->get()->groupBy('site_id');
 
         return response()->json(['data' => Site::query()->where('server_id', $server->id)->orderBy('domain')->get()->map(fn (Site $site): array => [
             'site' => $site->id,
@@ -68,7 +69,7 @@ class SiteBackupController extends Controller
         $this->site($project, $server, $site);
         $this->authorize('view', [$site, $server]);
 
-        return response()->json(['data' => SiteRun::query()->where('site_id', $site->id)->orderByDesc('id')->limit(200)->get()->map(fn (SiteRun $run): array => self::run($run))->values()]);
+        return response()->json(['data' => SiteRun::query()->where('site_id', $site->id)->orderByDesc('created_at')->orderByDesc('id')->limit(200)->get()->map(fn (SiteRun $run): array => self::run($run))->values()]);
     }
 
     public function show(Project $project, Server $server, int $run): JsonResponse
@@ -77,6 +78,20 @@ class SiteBackupController extends Controller
         $this->authorize('view', [$server]);
 
         return response()->json([...self::run($run), 'log' => $run->log]);
+    }
+
+    /**
+     * A signed link to download the archive straight from the storage, good for an hour.
+     */
+    public function download(Project $project, Server $server, int $run): JsonResponse
+    {
+        $run = $this->findRun($project, $server, $run);
+        $this->authorize('update', [$server]);
+
+        $url = Download::url($run);
+        abort_if($url === null, 422, 'This backup has no archive in a storage that hands out links.');
+
+        return response()->json(['id' => $run->id, 'url' => $url, 'file' => basename((string) $run->path), 'size' => $run->size, 'expires_at' => now()->addMinutes(Download::MINUTES)->toIso8601String()]);
     }
 
     /**

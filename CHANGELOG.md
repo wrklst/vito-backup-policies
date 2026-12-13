@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- The backups are where one looks for them: Vito's Backups pages, the one in the main navigation and the one of every
+  server, show the site backups of the plugin inside Vito's layout. On the page of a server only that server is
+  shown. Vito's own list of backups stays one link away.
+- Every backup can be downloaded from the page: a signed link of the S3 storage, good for an hour, so the archive
+  does not travel through Vito. Also over the API: `GET …/site-backups/runs/{run}/download`.
+
 ## 0.2.1
 
 - `DELETE …/backup-policies/backups/{backup}` deletes one of Vito's own backups with its files in the storage, for

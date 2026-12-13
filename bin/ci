@@ -26,6 +26,9 @@ composer dump-autoload --no-interaction --quiet
 grep -q '^APP_KEY=base64' .env 2>/dev/null || { echo 'APP_KEY=' >> .env; php artisan key:generate --force --quiet; }
 php artisan config:clear --quiet && php artisan route:clear --quiet
 
+echo "==> Script for Vito's pages"
+node --check "$PLUGIN_PATH/resources/assets/backups.js"
+
 echo "==> Code style"
 ./vendor/bin/pint "$PLUGIN_PATH" --config "$PLUGIN_PATH/pint.json" --test
 
