@@ -2,7 +2,7 @@
     "$schema": "https://raw.githubusercontent.com/vitodeploy/plugins/main/schema/manifest.schema.json",
     "name": "wrklst/vito-backup-policies",
     "description": "Backups of a site's files and database in one call, with a retention of daily, weekly, monthly and yearly backups, for VitoDeploy.",
-    "version": "0.1.2",
+    "version": "0.2.0",
     "type": "vito-plugin",
     "license": "AGPL-3.0-only",
     "keywords": [

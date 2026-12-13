@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0
+
+Backups of whole sites, taken by the plugin itself instead of through Vito's backups.
+
+- One archive per site holds its files and its databases, so both are of the same moment and restore together.
+- A copy of the files is taken first (hard links: seconds, no extra space), the databases are dumped into it, and
+  the archive is packed from that copy and streamed to the storage. No temporary archive on the server, and files
+  that change while a site is live no longer fail a backup.
+- Every night at 01:00 the sites of a server are backed up one after the other; servers run side by side. A failed
+  backup is tried again twice the same night, and the project is notified with the reason.
+- The work runs on the server itself and is only looked after from Vito, so a backup of 80 GB is not cut off by a
+  queue timeout.
+- Restore of files, databases or both onto the site, after a backup of the present state.
+- A page in Vito (`/site-backups`, also under the features of every server) and API endpoints under
+  `…/servers/{server}/site-backups`.
+- Storage: S3 compatible storages and local directories.
+
+The endpoints for policies on Vito's own backups (`…/backup-policies`) stay as they were.
+
 ## 0.1.2
 
 - For a backup whose last run failed, the list also returns the end of the log of that run (`last_file.log`):

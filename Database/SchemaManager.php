@@ -9,6 +9,12 @@ class SchemaManager
 {
     public const string TABLE = 'backup_policies';
 
+    public const string PLANS = 'site_backup_plans';
+
+    public const string RUNS = 'site_backup_runs';
+
+    public const string RESTORES = 'site_backup_restores';
+
     private static bool $ready = false;
 
     public function ensureInstalled(): void
@@ -32,6 +38,64 @@ class SchemaManager
             });
         }
 
+        if (! Schema::hasTable(self::PLANS)) {
+            Schema::create(self::PLANS, function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('site_id')->unique();
+                $table->unsignedBigInteger('server_id')->index();
+                $table->unsignedBigInteger('storage_id');
+                $table->boolean('enabled')->default(true);
+                // Names of the databases that belong to the site. Null lets the plugin look for them.
+                $table->json('databases')->nullable();
+                $table->json('excludes')->nullable();
+                $table->unsignedInteger('daily')->default(7);
+                $table->unsignedInteger('weekly')->default(4);
+                $table->unsignedInteger('monthly')->default(12);
+                $table->unsignedInteger('yearly')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        if (! Schema::hasTable(self::RUNS)) {
+            Schema::create(self::RUNS, function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('site_id')->index();
+                $table->unsignedBigInteger('server_id')->index();
+                $table->unsignedBigInteger('storage_id');
+                $table->string('domain');
+                $table->string('status')->index();
+                $table->string('trigger')->default('schedule');
+                // Where the archive lies in the storage.
+                $table->string('path', 1000)->nullable();
+                $table->unsignedBigInteger('size')->nullable();
+                $table->unsignedBigInteger('files')->nullable();
+                $table->json('databases')->nullable();
+                $table->text('message')->nullable();
+                $table->text('log')->nullable();
+                $table->timestamp('started_at')->nullable();
+                $table->timestamp('finished_at')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        if (! Schema::hasTable(self::RESTORES)) {
+            Schema::create(self::RESTORES, function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('run_id')->index();
+                $table->unsignedBigInteger('site_id')->index();
+                $table->unsignedBigInteger('server_id')->index();
+                // The backup of the state before the restore, taken first.
+                $table->unsignedBigInteger('safety_run_id')->nullable();
+                $table->string('what')->default('all');
+                $table->string('status')->index();
+                $table->text('message')->nullable();
+                $table->text('log')->nullable();
+                $table->timestamp('started_at')->nullable();
+                $table->timestamp('finished_at')->nullable();
+                $table->timestamps();
+            });
+        }
+
         self::$ready = true;
     }
 
@@ -44,6 +108,10 @@ class SchemaManager
     {
         // The policies go; the backups and their files are Vito's and stay as they are.
         Schema::dropIfExists(self::TABLE);
+        // The archives in the storage stay; only what the plugin knew about them goes.
+        Schema::dropIfExists(self::PLANS);
+        Schema::dropIfExists(self::RUNS);
+        Schema::dropIfExists(self::RESTORES);
         self::$ready = false;
     }
 }

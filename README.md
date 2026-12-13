@@ -1,14 +1,69 @@
 # Backup Policies for VitoDeploy
 
-A plugin for [VitoDeploy](https://vitodeploy.com) that does two things Vito does not:
+A plugin for [VitoDeploy](https://vitodeploy.com) that backs up whole sites: files and databases in one archive,
+every night, kept as daily, weekly, monthly and yearly backups, with restore.
 
-- **Set up backups through the API.** One call gives a site a backup of its files and one of its database. Vito's
-  own API has no endpoints for backups.
-- **Keep backups by a policy** of daily, weekly, monthly and yearly backups, instead of "the newest N". The default
-  is 7 daily, 4 weekly, 12 monthly and one of every year.
+It also still offers its first feature, policies and API endpoints for Vito's own backups; see
+[Policies for Vito's own backups](#policies-for-vitos-own-backups).
 
-The backups themselves are Vito's: they are taken, stored, listed and restored by Vito, and show up on the Backups
-page of the server as always. The plugin creates them and decides which of their files are deleted.
+## Site backups
+
+Vito backs up a directory or a database, each on its own schedule, by packing the live directory into a temporary
+archive on the server. A site that is in use changes while it is packed, which fails the backup; files and database
+are of different moments; and a large site needs its own size in free space once more.
+
+The plugin takes backups differently:
+
+1. **A copy first.** The files of the site are copied with hard links, which takes seconds and no space. Where hard
+   links are not possible they are copied.
+2. **The databases go into the copy.** WordPress names its database in `wp-config.php`; for other sites the databases
+   are set with the plan, or the one named like the site user is taken.
+3. **One archive, streamed.** The copy is packed (with `pigz` on all cores) and sent straight to the storage. Nothing
+   is written to the server's disk first.
+4. **Checked.** A backup only counts when the storage reports the archive.
+
+The work runs on the server itself, detached from Vito, and writes a log; Vito looks after it once a minute. A
+backup that runs for an hour is not cut off by a queue timeout, and a failed one tells what the server said.
+
+**Schedule.** Every night at 01:00 (Vito's timezone) every site without a backup of that night is put in line. On a
+server one site is backed up after the other; servers run side by side. A failed backup is tried again after 20
+minutes, three times a night at most, and the project is notified.
+
+**Retention.** 7 daily, 4 weekly, 12 monthly and one of every year by default, per site; see below.
+
+**Restore.** Any backup can be put back onto its site: files, databases, or both. The present state is backed up
+first. The archive is fetched and unpacked beside the site and only then put in place; files the backup does not
+have are removed, paths the plan leaves out are left alone, and the databases are emptied and filled from the dump.
+
+**Where.** The page `/site-backups` in Vito lists every site with its backups (also reachable under the features of
+a server: Site Backups → Open). Storage providers of the types S3 (and compatible) and local are supported.
+
+### API
+
+Below `/api/projects/{project}/servers/{server}/site-backups`, with an API key of Vito:
+
+| Method | Path | Does |
+| --- | --- | --- |
+| `GET` | `/` | The sites of the server with their plan, their last backup and their last good one |
+| `PUT` | `/sites/{site}` | Back the site up, or change how. With `run` the first backup starts at once |
+| `POST` | `/sites/{site}/run` | Take a backup now |
+| `GET` | `/sites/{site}/runs` | The backups of the site |
+| `GET` | `/runs/{run}` | One backup with its log |
+| `DELETE` | `/runs/{run}` | Delete a backup and its archive |
+| `POST` | `/runs/{run}/restore` | Restore it. Needs `confirm` with the domain; `what` is `all`, `files` or `database` |
+| `GET` | `/restores/{restore}` | How a restore is doing, with its log |
+
+`PUT /sites/{site}` takes `storage` (ID of a storage provider), `databases` (list of names; left out, the plugin
+looks for them), `excludes` (paths inside the site that are left out, such as `wp-content/cache`), `enabled`, and
+`daily`, `weekly`, `monthly`, `yearly`.
+
+An archive holds `manifest.json` (what was backed up), `contents` (numbers to check against), `database/<name>.sql.gz`
+and `files/`. It can be unpacked with `tar` anywhere.
+
+## Policies for Vito's own backups
+
+The first version of the plugin worked on the backups Vito takes itself: it creates them through an API and decides
+which of their files are deleted. These endpoints are still there.
 
 ## How the retention works
 

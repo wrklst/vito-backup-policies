@@ -4,9 +4,15 @@ namespace App\Vito\Plugins\Wrklst\VitoBackupPolicies;
 
 use App\Plugins\AbstractPlugin;
 use App\Plugins\RegisterCommand;
+use App\Plugins\RegisterServerFeature;
+use App\Plugins\RegisterServerFeatureAction;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Console\PruneCommand;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Console\TickCommand;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\PolicyController;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupController;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Http\Controllers\SiteBackupPageController;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\ServerFeatures\OpenSiteBackups;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 
@@ -20,11 +26,42 @@ class Plugin extends AbstractPlugin
 
     protected string $name = 'Backup Policies';
 
-    protected string $description = 'Backups of a site in one API call, kept as daily, weekly, monthly and yearly backups.';
+    protected string $description = 'Backups of whole sites, files and databases in one archive, every night, with restore.';
+
+    public const string SITES = 'api/projects/{project}/servers/{server}/site-backups';
+
+    public const string FEATURE = 'site-backups';
 
     public function boot(): void
     {
         RegisterCommand::make(PruneCommand::class)->register();
+        RegisterCommand::make(TickCommand::class)->register();
+
+        // Vito refuses a feature that is registered twice and switches a plugin off whose start fails. With a cached
+        // configuration the feature is there already.
+        if (config('server.features.'.self::FEATURE) === null) {
+            RegisterServerFeature::make(self::FEATURE)->label('Site Backups')->description('Backups of whole sites with their databases, and restore')->register();
+            RegisterServerFeatureAction::make(self::FEATURE, 'open')->label('Open')->handler(OpenSiteBackups::class)->register();
+        }
+
+        Route::middleware(['api', 'auth:sanctum', 'can-see-project'])->prefix(self::SITES)->group(function (): void {
+            Route::get('/', [SiteBackupController::class, 'index'])->middleware('ability:read');
+            Route::put('/sites/{site}', [SiteBackupController::class, 'configure'])->middleware('ability:write')->whereNumber('site');
+            Route::post('/sites/{site}/run', [SiteBackupController::class, 'start'])->middleware('ability:write')->whereNumber('site');
+            Route::get('/sites/{site}/runs', [SiteBackupController::class, 'runs'])->middleware('ability:read')->whereNumber('site');
+            Route::get('/runs/{run}', [SiteBackupController::class, 'show'])->middleware('ability:read')->whereNumber('run');
+            Route::delete('/runs/{run}', [SiteBackupController::class, 'destroy'])->middleware('ability:write')->whereNumber('run');
+            Route::post('/runs/{run}/restore', [SiteBackupController::class, 'restore'])->middleware('ability:write')->whereNumber('run');
+            Route::get('/restores/{restore}', [SiteBackupController::class, 'restoreStatus'])->middleware('ability:read')->whereNumber('restore');
+        });
+
+        Route::middleware(['web', 'auth', 'has-project'])->prefix(SiteBackupPageController::PATH)->group(function (): void {
+            Route::get('/', [SiteBackupPageController::class, 'index']);
+            Route::post('/servers/{server}/enable', [SiteBackupPageController::class, 'enableServer'])->whereNumber('server');
+            Route::post('/sites/{site}/plan', [SiteBackupPageController::class, 'plan'])->whereNumber('site');
+            Route::post('/sites/{site}/run', [SiteBackupPageController::class, 'run'])->whereNumber('site');
+            Route::post('/runs/{run}/restore', [SiteBackupPageController::class, 'restore'])->whereNumber('run');
+        });
 
         // The same middleware and abilities as the endpoints of Vito's own API.
         Route::middleware(['api', 'auth:sanctum', 'can-see-project'])->prefix(self::PREFIX)->group(function (): void {
@@ -41,6 +78,8 @@ class Plugin extends AbstractPlugin
         $register = static function (Schedule $schedule): void {
             // Every hour, off the full hour, when Vito starts its own jobs.
             $schedule->command('backup-policies:prune')->cron('23 * * * *')->withoutOverlapping();
+            // Every minute: a round only asks the servers that have a backup running and starts what is due.
+            $schedule->command('site-backups:tick')->everyMinute()->withoutOverlapping(10);
         };
 
         app()->resolved(Schedule::class) ? $register(app(Schedule::class)) : app()->afterResolving(Schedule::class, $register);
