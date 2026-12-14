@@ -84,7 +84,7 @@ final class Target
             '    (',
             '        flock 9',
             '        if ! command -v aws >/dev/null 2>&1; then',
-            '            T=$(mktemp -d) && cd "$T" && curl -fsS "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o aws.zip && unzip -q aws.zip',
+            '            T=$(mktemp -d) && cd "$T" && curl -fsS --proto "=https" --tlsv1.2 "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o aws.zip && unzip -q aws.zip',
             '            sudo ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli --update >/dev/null',
             '            cd / && rm -rf "$T"',
             '        fi',

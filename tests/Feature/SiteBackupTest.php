@@ -83,7 +83,11 @@ test('a backup copies the files first, dumps the databases into the copy and sen
         'setsid nohup bash /home/vito/.site-backups/run-'.$run->id.'/run.sh',
         "SITE='/home/shop/shop.example'",
         'sudo cp -al "$SITE" "$R/snapshot/files"',
-        "sudo rm -rf \"\$R/snapshot/files/\"'wp-content/cache'",
+        "leave_out 'wp-content/cache'",
+        // What is taken out of the copy is removed as root, so only where it really lies inside the copy.
+        'case "$real" in "$R/snapshot/files"/*) sudo rm -rf --one-file-system "$real" ;;',
+        // The script holds the credentials of the storage and does not stay on the disk while it runs.
+        "exec >> \"\$R/log\" 2>&1\n# This file holds the credentials",
         "for DB in 'shop_db'; do",
         'mysqldump --single-transaction --quick --routines --triggers --no-tablespaces',
         'sudo tar -C "$R/snapshot" -cf - manifest.json contents database files',
@@ -265,7 +269,12 @@ test('a restore needs the domain typed, backs up the present state first and the
         "aws s3 cp 's3://backups/{$run->path}' - --no-progress",
         'sudo tar -xf - -C "$R/stage"',
         'sudo rsync -a --delete "${PROTECT[@]}" "$R/stage/files/" "$SITE/"',
-        "sudo chown -R 'shop':'shop' \"\$SITE\"",
+        "sudo chown -R -h 'shop':'shop' \"\$SITE\"",
+        // An archive is only as trustworthy as its storage: no links where files and directories belong, and a
+        // dump only under the name of a database.
+        '! sudo test -L "$R/stage/$PART" || fail',
+        "DATABASE_NAME='^[A-Za-z0-9_\$-]{1,64}\$'",
+        '[[ "$DB" =~ $DATABASE_NAME ]] || fail',
         "gunzip -c '\$DUMP' | mysql '\$DB'",
     ] as $part) {
         $ssh->assertExecutedContains($part);

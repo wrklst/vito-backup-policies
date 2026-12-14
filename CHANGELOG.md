@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+Hardening after a review of the plugin's security. Nothing changes in how backups are taken or restored.
+
+- Restore: a dump in an archive is only imported when its name is the name of a database. The name became part of
+  commands that run as root, so an archive that was changed in the storage could have run anything.
+- Restore: an archive whose `files`, `database`, `manifest.json` or `contents` is a link is refused. Its target
+  would have been copied into the site.
+- Backup: what a plan leaves out is only removed where it really lies inside the copy of the site. Through a
+  directory of the site that is a link, the same path somewhere else on the server would have been deleted, as root.
+- The script of a backup or restore, which holds the credentials of the storage, is removed from the disk as soon
+  as it runs, not when it ends.
+- README: a section on security.
+
 ## 0.3.0
 
 - The backups are where one looks for them: Vito's Backups pages, the one in the main navigation and the one of every

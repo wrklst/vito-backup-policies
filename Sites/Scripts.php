@@ -67,6 +67,9 @@ final class Scripts
         set -uo pipefail
         R={$directory}
         exec >> "\$R/log" 2>&1
+        # This file holds the credentials of the storage. bash has it open; it does not have to lie on the disk
+        # while the backup runs, or for good when the server goes down in the middle of it.
+        rm -f "\$R/run.sh"
         say() { echo "[\$(date +%H:%M:%S)] \$*"; }
         finish() { printf '%s\\n' "\$@" > "\$R/status.tmp" && mv "\$R/status.tmp" "\$R/status"; }
         fail() { say "FAILED: \$*"; finish "STATUS=failed" "MESSAGE=\$*"; exit 1; }
@@ -97,7 +100,7 @@ final class Scripts
         $explicit = implode(' ', array_map('escapeshellarg', $databases));
         $maybe = implode(' ', array_map('escapeshellarg', $candidates));
         $excludes = implode("\n", array_map(
-            fn (string $exclude): string => 'sudo rm -rf "$R/snapshot/files/"'.escapeshellarg(trim($exclude, '/')),
+            fn (string $exclude): string => 'leave_out '.escapeshellarg(trim($exclude, '/')),
             self::excludes($plan),
         )) ?: 'true';
         $excluded = implode(' ', array_map(fn (string $exclude): string => escapeshellarg('EXCLUDE='.trim($exclude, '/')), self::excludes($plan)));
@@ -119,6 +122,14 @@ final class Scripts
             sudo rm -rf "\$R/snapshot/files"
             sudo rsync -a "\$SITE/" "\$R/snapshot/files/" || fail "The files of the site could not be copied."
         fi
+        # What the plan leaves out is taken out of the copy. The site decides what its directories are: one that
+        # is a link leads out of the copy, and what is removed here is removed as root. So only what really lies
+        # inside the copy goes.
+        leave_out() {
+            local real
+            real=\$(sudo realpath -m "\$R/snapshot/files/\$1") || return 0
+            case "\$real" in "\$R/snapshot/files"/*) sudo rm -rf --one-file-system "\$real" ;; *) say "Not left out, it leads out of the site: \$1" ;; esac
+        }
         {$excludes}
         FILES=\$(sudo find "\$R/snapshot/files" ! -type d | wc -l | tr -d ' ')
         BYTES=\$(sudo du -sb "\$R/snapshot/files" | cut -f1)
@@ -212,6 +223,11 @@ final class Scripts
         [ "\${CODES[0]}" -eq 0 ] || fail "The archive could not be fetched from the storage."
         [ "\${CODES[1]}" -eq 0 ] && [ "\${CODES[2]}" -eq 0 ] || fail "The archive could not be unpacked. Is there enough free space on the server?"
         sudo test -f "\$R/stage/manifest.json" && sudo test -d "\$R/stage/files" || fail "The archive is not a backup of a site."
+        # An archive is only as trustworthy as the storage it comes from. What it unpacks is put in place as root, so
+        # its parts have to be what a backup holds: plain files and directories, not links that lead elsewhere.
+        for PART in manifest.json contents files database; do
+            ! sudo test -L "\$R/stage/\$PART" || fail "The archive is not a backup of a site: \$PART is a link."
+        done
         EXPECTED=\$(sudo sed -n 's/^FILES=//p' "\$R/stage/contents")
         UNPACKED=\$(sudo find "\$R/stage/files" ! -type d | wc -l | tr -d ' ')
         [ "\$UNPACKED" -ge "\${EXPECTED:-0}" ] || fail "The archive holds \$UNPACKED files, the backup had \$EXPECTED."
@@ -223,21 +239,24 @@ final class Scripts
             PROTECT=()
             while IFS= read -r LEFT_OUT; do [ -z "\$LEFT_OUT" ] || PROTECT+=("--exclude=/\$LEFT_OUT"); done < <(sudo sed -n 's/^EXCLUDE=//p' "\$R/stage/contents")
             sudo rsync -a --delete "\${PROTECT[@]}" "\$R/stage/files/" "\$SITE/" || fail "The files could not be put back."
-            sudo chown -R {$user}:{$user} "\$SITE"
+            sudo chown -R -h {$user}:{$user} "\$SITE"
         fi
 
         # 3. The databases: emptied, then filled from the dump.
         RESTORED=0
         if [ "\$WHAT" = all ] || [ "\$WHAT" = database ]; then
-            for DUMP in \$(sudo find "\$R/stage/database" -name '*.sql.gz' 2>/dev/null); do
+            DATABASE_NAME='^[A-Za-z0-9_\$-]{1,64}\$'
+            while IFS= read -r DUMP; do
                 DB=\$(basename "\$DUMP" .sql.gz)
+                # The name of the dump becomes the name of a database in commands that run as root.
+                [[ "\$DB" =~ \$DATABASE_NAME ]] || fail "The archive holds a dump with a name that is not the name of a database."
                 say "Putting the database \$DB back"
                 sudo mysql -e "CREATE DATABASE IF NOT EXISTS \\`\$DB\\`" || fail "The database \$DB could not be created."
                 DROP=\$(sudo mysql -N -e "SELECT CONCAT('DROP ', IF(table_type = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \\`', table_name, '\\`;') FROM information_schema.tables WHERE table_schema = '\$DB'")
                 [ -z "\$DROP" ] || sudo mysql "\$DB" -e "SET FOREIGN_KEY_CHECKS = 0; \$DROP" || fail "The database \$DB could not be emptied."
                 sudo sh -c "set -o pipefail; gunzip -c '\$DUMP' | mysql '\$DB'" || fail "The dump of \$DB could not be imported."
                 RESTORED=\$((RESTORED + 1))
-            done
+            done < <(sudo find "\$R/stage/database" -maxdepth 1 -type f -name '*.sql.gz' 2>/dev/null)
             [ "\$WHAT" != database ] || [ "\$RESTORED" -gt 0 ] || fail "The backup holds no database."
         fi
 

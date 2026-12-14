@@ -149,6 +149,28 @@ repository's URL.
 Uninstalling removes the policies. The backups and their files stay; Vito's "keep" number of those backups stays at
 100,000 until you change it on the Backups page.
 
+## Security
+
+- **Who may do what.** Seeing backups takes access to the server. Setting a plan, starting a backup, a download
+  link, deleting and restoring take what Vito asks for changing the site or the server; the API additionally asks
+  for a token with `write`. A restore needs the domain of the site typed or sent, because it replaces what is there.
+- **What runs as root.** A backup reads every file of a site and dumps its databases, a restore writes them: both
+  run as root through `sudo`, as scripts in `/home/vito/.site-backups`, a directory only the `vito` user can read.
+- **The credentials of the storage** are in the environment of that script and nowhere else on the server. The
+  script file is removed as soon as it has started, so they do not lie on the disk while a backup runs or after a
+  server went down in the middle of one. Vito's server logs hold what the scripts print, not the scripts.
+- **A site is not trusted.** Which database belongs to a WordPress site is read from its `wp-config.php`, as a
+  plain name. What a plan leaves out of a backup is removed from the copy as root, so only where it really lies
+  inside the copy: a directory of the site that is a link to somewhere else is not followed.
+- **A storage is trusted, within limits.** An archive is unpacked and put in place as root, and its dumps are
+  imported as the root user of the database. Whoever can write to the storage can therefore change a site by
+  changing its backup; keep the storage as closed as the server. The plugin refuses what a backup never holds: an
+  archive whose parts are links, and a dump whose name is not the name of a database (the name becomes part of
+  commands).
+- **Downloads** are links the storage signs for one hour. Whoever has the link has the archive for that hour.
+- **The AWS CLI** is downloaded from Amazon over HTTPS and installed as root when a server has none. Its signature
+  is not checked; install it yourself beforehand if you want that.
+
 ## Limitations
 
 - No user interface of its own. Policies are set through the API; the backups are visible in Vito.
