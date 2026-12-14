@@ -128,6 +128,19 @@ test('the scripts for the server are valid shell', function (string $kind): void
     expect($code)->toBe(0, implode("\n", $output));
 })->with(['backup to s3', 'backup to a directory', 'restore from s3', 'restore from a directory', 'start', 'ask']);
 
+test('the aws cli is only installed from an archive amazon signed', function (): void {
+    $prepare = Target::for($this->storage)->prepare();
+
+    // Archive and signature over HTTPS, the key of the AWS CLI team from this code, the fingerprint of the signer.
+    expect($prepare)->toContain('awscli-exe-linux-$(uname -m).zip" -o aws.zip')->toContain('.zip.sig" -o aws.zip.sig')
+        ->toContain("'-----BEGIN PGP PUBLIC KEY BLOCK-----'")->toContain('VALIDSIG FB5DB77FD5C118B80511ADA8A6310ACC4672475C ')
+        ->toContain('does not carry the signature of the AWS CLI team');
+
+    // Unpacking and the installer of root come only after the check, inside its "then".
+    expect(preg_match('/VALIDSIG [0-9A-F]{40} "; then\s+unzip -q aws\.zip && sudo \.\/aws\/install/', $prepare))->toBe(1)
+        ->and(substr_count($prepare, 'unzip'))->toBe(1);
+});
+
 test('one backup runs on a server at a time, the next starts when it is done', function (): void {
     SSH::fake('started');
     $other = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'blog.example', 'path' => '/home/blog/blog.example', 'user' => 'blog']);

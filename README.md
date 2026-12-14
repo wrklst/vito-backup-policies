@@ -168,8 +168,9 @@ Uninstalling removes the policies. The backups and their files stay; Vito's "kee
   archive whose parts are links, and a dump whose name is not the name of a database (the name becomes part of
   commands).
 - **Downloads** are links the storage signs for one hour. Whoever has the link has the archive for that hour.
-- **The AWS CLI** is downloaded from Amazon over HTTPS and installed as root when a server has none. Its signature
-  is not checked; install it yourself beforehand if you want that.
+- **The AWS CLI** is downloaded from Amazon over HTTPS and installed as root when a server has none, and only when
+  the archive carries the PGP signature of the AWS CLI team (key `FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C`,
+  part of the plugin). An archive without it is not unpacked.
 
 ## Limitations
 

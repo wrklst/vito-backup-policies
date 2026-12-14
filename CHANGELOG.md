@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- The AWS CLI is only installed when its download carries the signature of the AWS CLI team. The archive and its
+  signature are fetched from Amazon, the key is part of the plugin, and the check asks for the fingerprint of the
+  key that signed. An archive that is not signed that way is not unpacked, and the backup says why it cannot upload.
+
 ## 0.3.1
 
 Hardening after a review of the plugin's security. Nothing changes in how backups are taken or restored.
