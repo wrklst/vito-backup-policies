@@ -10,6 +10,7 @@ use App\Models\StorageProvider;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteSettings;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Notifications\SiteBackupFailed;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use Carbon\CarbonInterface;
@@ -57,10 +58,8 @@ class Manager
             'databases.*' => ['string', 'regex:/^[A-Za-z0-9_$-]+$/'],
             'excludes' => ['nullable', 'array'],
             'excludes.*' => ['string', 'max:255'],
-            'daily' => ['nullable', 'integer', 'min:1', 'max:366'],
-            'weekly' => ['nullable', 'integer', 'min:0', 'max:520'],
-            'monthly' => ['nullable', 'integer', 'min:0', 'max:1200'],
-            'yearly' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'own_retention' => ['nullable', 'boolean'],
+            ...Retention::rules(),
         ])->validate();
 
         $storage = isset($input['storage'])
@@ -75,16 +74,19 @@ class Manager
             throw ValidationException::withMessages(['storage' => "Storage providers of the type \"{$storage->provider}\" are not supported for site backups yet. Use an S3 storage or a local directory."]);
         }
 
+        // Numbers that are sent become the site's own. `own_retention` = false takes it back to the standard of all sites.
+        $sent = array_filter(array_intersect_key($input, Retention::STANDARD), fn (mixed $value, string $key): bool => $value !== null || $key === 'yearly', ARRAY_FILTER_USE_BOTH);
+        $own = (bool) ($input['own_retention'] ?? ($sent !== [] || $existing?->own_retention));
+        $numbers = [...($existing?->retention() ?? SiteSettings::retention()), ...$sent];
+
         return SitePlan::query()->updateOrCreate(['site_id' => $site->id], [
             'server_id' => $site->server_id,
             'storage_id' => $storage->id,
             'enabled' => $input['enabled'] ?? $existing->enabled ?? true,
             'databases' => array_key_exists('databases', $input) ? $input['databases'] : $existing?->databases,
             'excludes' => array_key_exists('excludes', $input) ? $input['excludes'] : $existing?->excludes,
-            'daily' => $input['daily'] ?? $existing->daily ?? 7,
-            'weekly' => $input['weekly'] ?? $existing->weekly ?? 4,
-            'monthly' => $input['monthly'] ?? $existing->monthly ?? 12,
-            'yearly' => array_key_exists('yearly', $input) ? $input['yearly'] : $existing?->yearly,
+            'own_retention' => $own,
+            ...$numbers,
         ]);
     }
 
@@ -403,7 +405,7 @@ class Manager
 
         // Backups taken before a restore stand beside the policy: they stay two weeks.
         $regular = $runs->where('trigger', '!=', SiteRun::BEFORE_RESTORE);
-        $keep = Retention::keep($regular->map(fn (SiteRun $run) => $run->created_at)->all(), $plan->daily, $plan->weekly, $plan->monthly, $plan->yearly);
+        $keep = Retention::keep($regular->map(fn (SiteRun $run) => $run->created_at)->all(), ...array_values($plan->retention()));
 
         $expired = $regular->except($keep)->merge($runs->where('trigger', SiteRun::BEFORE_RESTORE)->filter(fn (SiteRun $run): bool => $run->created_at->lt(now()->subDays(14))));
 

@@ -117,3 +117,25 @@ test('the archive of a backup is downloaded through a signed link of the storage
     $foreign = backupOnPage(Site::factory()->create(['server_id' => $stranger->id, 'domain' => 'foreign.example']), $this->storage);
     $this->get("/site-backups/runs/{$foreign->id}/download")->assertNotFound();
 });
+
+test('how long backups are kept is set on the page, for all sites by an admin and for one site', function (): void {
+    $this->user->update(['is_admin' => true]);
+    $this->post("/site-backups/servers/{$this->server->id}/enable", ['storage' => $this->storage->id]);
+    $plan = fn (): SitePlan => SitePlan::query()->where('site_id', $this->site->id)->sole();
+
+    $this->get('/site-backups')->assertOk()->assertSee('How long backups are kept')->assertSee('Keeps 7 daily, 4 weekly, 12 monthly')->assertSee('name="yearly"', false)->assertDontSee('Back to the standard');
+
+    $this->post('/site-backups/retention?embed=1', ['daily' => 7, 'weekly' => 4, 'monthly' => 12, 'yearly' => 2])->assertRedirect('/site-backups?embed=1');
+    expect($plan()->describe())->toBe('7 daily, 4 weekly, 12 monthly, 2 yearly');
+
+    $this->post("/site-backups/sites/{$this->site->id}/plan", ['daily' => 3, 'weekly' => 0, 'monthly' => 1, 'yearly' => 0])->assertRedirect('/site-backups');
+    expect($plan()->describe())->toBe('3 daily, 1 monthly')->and($plan()->enabled)->toBeTrue();
+    $this->get('/site-backups')->assertOk()->assertSee('(own numbers)')->assertSee('Back to the standard');
+
+    $this->post("/site-backups/sites/{$this->site->id}/plan", ['own_retention' => 0])->assertRedirect();
+    expect($plan()->describe())->toBe('7 daily, 4 weekly, 12 monthly, 2 yearly');
+
+    $this->user->update(['is_admin' => false]);
+    $this->post('/site-backups/retention', ['daily' => 1, 'weekly' => 0, 'monthly' => 0, 'yearly' => 0])->assertForbidden();
+    $this->get('/site-backups')->assertOk()->assertDontSee('action="'.url('/site-backups/retention').'"', false);
+});

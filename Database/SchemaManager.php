@@ -3,6 +3,7 @@
 namespace App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database;
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class SchemaManager
@@ -14,6 +15,8 @@ class SchemaManager
     public const string RUNS = 'site_backup_runs';
 
     public const string RESTORES = 'site_backup_restores';
+
+    public const string SETTINGS = 'site_backup_settings';
 
     private static bool $ready = false;
 
@@ -54,6 +57,26 @@ class SchemaManager
                 $table->unsignedInteger('yearly')->nullable();
                 $table->timestamps();
             });
+        }
+
+        if (! Schema::hasTable(self::SETTINGS)) {
+            Schema::create(self::SETTINGS, function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedInteger('daily');
+                $table->unsignedInteger('weekly');
+                $table->unsignedInteger('monthly');
+                $table->unsignedInteger('yearly');
+                $table->timestamps();
+            });
+        }
+
+        if (! Schema::hasColumn(self::PLANS, 'own_retention')) {
+            Schema::table(self::PLANS, function (Blueprint $table): void {
+                // Without its own numbers a site follows the standard of all sites.
+                $table->boolean('own_retention')->default(false);
+            });
+            // Up to 0.3 every plan carried numbers. Those somebody chose stay with the site.
+            DB::table(self::PLANS)->whereNot(fn ($query) => $query->where(['daily' => 7, 'weekly' => 4, 'monthly' => 12])->whereNull('yearly'))->update(['own_retention' => true]);
         }
 
         if (! Schema::hasTable(self::RUNS)) {
@@ -110,6 +133,7 @@ class SchemaManager
         Schema::dropIfExists(self::TABLE);
         // The archives in the storage stay; only what the plugin knew about them goes.
         Schema::dropIfExists(self::PLANS);
+        Schema::dropIfExists(self::SETTINGS);
         Schema::dropIfExists(self::RUNS);
         Schema::dropIfExists(self::RESTORES);
         self::$ready = false;

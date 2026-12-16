@@ -8,6 +8,7 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteSettings;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Plugin;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Scripts;
@@ -16,6 +17,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -58,7 +60,9 @@ test('a site is put under backup over the api, with the storage of its project a
     $this->putJson("{$this->base}/sites/{$this->site->id}", ['storage' => $this->storage->id, 'databases' => ['shop_db'], 'run' => true])
         ->assertOk()
         ->assertJsonPath('plan.enabled', true)
-        ->assertJsonPath('plan.keeps', '7 daily, 4 weekly, 12 monthly, one of every year')
+        ->assertJsonPath('plan.keeps', '7 daily, 4 weekly, 12 monthly')
+        ->assertJsonPath('plan.own_retention', false)
+        ->assertJsonPath('plan.yearly', 0)
         ->assertJsonPath('plan.databases', ['shop_db'])
         ->assertJsonPath('run.status', 'pending');
 
@@ -247,6 +251,63 @@ test('backups are kept by the policy, and the archive is deleted from the storag
 
     expect(SiteRun::query()->pluck('id')->all())->toEqualCanonicalizing([$runs[0]->id, $runs[1]->id, $safety->id]);
     $ssh->assertExecutedContains("aws s3 rm 's3://backups/vito/site-backups/x/3.tar.gz'");
+});
+
+test('every site follows the standard until it has numbers of its own, over the api', function (): void {
+    $this->manager->plan($this->site, ['storage' => $this->storage->id]);
+    $plan = fn () => $this->getJson($this->base)->json('data.0.plan');
+
+    $this->getJson("{$this->base}/retention")->assertOk()->assertExactJson(['daily' => 7, 'weekly' => 4, 'monthly' => 12, 'yearly' => 0, 'keeps' => '7 daily, 4 weekly, 12 monthly']);
+
+    // The standard is the one of the whole Vito: for its admins.
+    $this->user->update(['is_admin' => false]);
+    $this->putJson("{$this->base}/retention", ['yearly' => 3])->assertForbidden();
+    $this->user->update(['is_admin' => true]);
+    $this->putJson("{$this->base}/retention", ['monthly' => 6, 'yearly' => 3])->assertOk()->assertJsonPath('keeps', '7 daily, 4 weekly, 6 monthly, 3 yearly');
+    $this->putJson("{$this->base}/retention", ['daily' => 0])->assertStatus(422);
+
+    expect($plan())->toMatchArray(['own_retention' => false, 'monthly' => 6, 'yearly' => 3]);
+
+    // One number sent makes them the site's own; the others are what held before.
+    $this->putJson("{$this->base}/sites/{$this->site->id}", ['yearly' => 0])->assertOk()->assertJsonPath('plan.keeps', '7 daily, 4 weekly, 6 monthly');
+    $this->putJson("{$this->base}/retention", ['monthly' => 24])->assertOk();
+    expect($plan())->toMatchArray(['own_retention' => true, 'monthly' => 6, 'yearly' => 0]);
+
+    // Changing something else keeps that, and it can be given up again.
+    $this->putJson("{$this->base}/sites/{$this->site->id}", ['enabled' => false])->assertOk()->assertJsonPath('plan.own_retention', true);
+    $this->putJson("{$this->base}/sites/{$this->site->id}", ['own_retention' => false])->assertOk()->assertJsonPath('plan.keeps', '7 daily, 4 weekly, 24 monthly, 3 yearly');
+});
+
+test('a year back is kept and no yearly backups beyond it, unless asked for', function (): void {
+    SSH::fake('');
+    $this->travelTo('2026-12-12 12:00:00');
+    $this->manager->plan($this->site, ['storage' => $this->storage->id]);
+    $recent = finishedRun($this->site, $this->storage, 1);
+    $old = finishedRun($this->site, $this->storage, 720);
+    foreach (range(1, 12) as $month) {
+        finishedRun($this->site, $this->storage, $month * 30);
+    }
+
+    SiteSettings::keep(['yearly' => 3]);
+    expect($this->manager->prune($this->site->id, dryRun: true))->not->toContain($old->id);
+    SiteSettings::keep(['yearly' => 0]);
+    expect($this->manager->prune($this->site->id, dryRun: true))->toContain($old->id)->not->toContain($recent->id);
+});
+
+test('plans of an earlier version follow the standard, except where somebody chose other numbers', function (): void {
+    $other = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'own.example']);
+    $this->manager->plan($this->site, ['storage' => $this->storage->id]);
+    $this->manager->plan($other, ['storage' => $this->storage->id]);
+    SitePlan::query()->where('site_id', $this->site->id)->update(['yearly' => null]);
+    SitePlan::query()->where('site_id', $other->id)->update(['daily' => 14, 'yearly' => 5]);
+    Schema::table(SchemaManager::PLANS, fn ($table) => $table->dropColumn('own_retention'));
+    Schema::drop(SchemaManager::SETTINGS);
+
+    SchemaManager::forget();
+    app(SchemaManager::class)->ensureInstalled();
+
+    expect(SitePlan::query()->where('site_id', $this->site->id)->sole()->describe())->toBe('7 daily, 4 weekly, 12 monthly')
+        ->and(SitePlan::query()->where('site_id', $other->id)->sole()->describe())->toBe('14 daily, 4 weekly, 12 monthly, 5 yearly');
 });
 
 test('a restore needs the domain typed, backs up the present state first and then replaces files and databases', function (): void {

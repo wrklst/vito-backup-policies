@@ -13,6 +13,33 @@ use Carbon\CarbonInterface;
  */
 final class Retention
 {
+    /** What is kept unless somebody sets other numbers: a year back, and no yearly backups beyond that. */
+    public const array STANDARD = ['daily' => 7, 'weekly' => 4, 'monthly' => 12, 'yearly' => 0];
+
+    /**
+     * @return array<string, list<mixed>>
+     */
+    public static function rules(): array
+    {
+        return [
+            'daily' => ['nullable', 'integer', 'min:1', 'max:366'],
+            'weekly' => ['nullable', 'integer', 'min:0', 'max:520'],
+            'monthly' => ['nullable', 'integer', 'min:0', 'max:1200'],
+            'yearly' => ['nullable', 'integer', 'min:0', 'max:100'],
+        ];
+    }
+
+    /**
+     * Such as "7 daily, 4 weekly, 12 monthly". What is not kept is not mentioned.
+     */
+    public static function describe(int $daily, int $weekly, int $monthly, ?int $yearly): string
+    {
+        $parts = array_filter([$daily > 0 ? "{$daily} daily" : null, $weekly > 0 ? "{$weekly} weekly" : null, $monthly > 0 ? "{$monthly} monthly" : null,
+            $yearly === null ? 'one of every year' : ($yearly > 0 ? "{$yearly} yearly" : null)]);
+
+        return $parts === [] ? 'the newest one' : implode(', ', $parts);
+    }
+
     /**
      * @param  array<int, CarbonInterface>  $taken  When each backup was taken, by its ID.
      * @param  ?int  $yearly  How many years to keep one backup of; null keeps one of every year.

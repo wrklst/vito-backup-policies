@@ -10,6 +10,7 @@ use App\Models\Server;
 use App\Models\Site;
 use App\Models\User;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\BackupPolicy;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -31,7 +32,7 @@ class ApplyPolicy
             'types' => ['nullable', 'array'],
             'types.*' => [Rule::in([BackupType::FILE->value, BackupType::DATABASE->value])],
             'time' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
-            ...self::policyRules(),
+            ...Retention::rules(),
         ])->validate();
 
         $types = $input['types'] ?? [BackupType::FILE->value, BackupType::DATABASE->value];
@@ -64,7 +65,7 @@ class ApplyPolicy
      */
     public function toBackup(Backup $backup, array $input, ?Site $site = null): BackupPolicy
     {
-        $input = [...['daily' => 7, 'weekly' => 4, 'monthly' => 12, 'yearly' => null], ...Validator::make($input, self::policyRules())->validate()];
+        $input = [...Retention::STANDARD, ...Validator::make($input, Retention::rules())->validate()];
 
         // From here on the policy decides what goes. Vito would delete the oldest files beyond its own number.
         $backup->keep_backups = BackupPolicy::VITO_KEEPS;
@@ -77,19 +78,6 @@ class ApplyPolicy
             'monthly' => (int) $input['monthly'],
             'yearly' => $input['yearly'] === null ? null : (int) $input['yearly'],
         ]);
-    }
-
-    /**
-     * @return array<string, list<mixed>>
-     */
-    private static function policyRules(): array
-    {
-        return [
-            'daily' => ['nullable', 'integer', 'min:1', 'max:366'],
-            'weekly' => ['nullable', 'integer', 'min:0', 'max:520'],
-            'monthly' => ['nullable', 'integer', 'min:0', 'max:1200'],
-            'yearly' => ['nullable', 'integer', 'min:0', 'max:100'],
-        ];
     }
 
     /**

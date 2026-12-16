@@ -6,6 +6,7 @@ use App\Models\Server;
 use App\Models\Site;
 use App\Models\StorageProvider;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $enabled
  * @property ?list<string> $databases
  * @property ?list<string> $excludes
+ * @property bool $own_retention Whether the four numbers count, or the standard of all sites.
  * @property int $daily
  * @property int $weekly
  * @property int $monthly
@@ -66,9 +68,19 @@ class SitePlan extends Model
         return $this->hasMany(SiteRun::class, 'site_id', 'site_id');
     }
 
+    /**
+     * @return array{daily: int, weekly: int, monthly: int, yearly: ?int}
+     */
+    public function retention(): array
+    {
+        return $this->own_retention
+            ? ['daily' => $this->daily, 'weekly' => $this->weekly, 'monthly' => $this->monthly, 'yearly' => $this->yearly]
+            : SiteSettings::retention();
+    }
+
     public function describe(): string
     {
-        return "{$this->daily} daily, {$this->weekly} weekly, {$this->monthly} monthly, ".($this->yearly === null ? 'one of every year' : "{$this->yearly} yearly");
+        return Retention::describe(...$this->retention());
     }
 
     /**
@@ -80,6 +92,7 @@ class SitePlan extends Model
             'enabled' => 'boolean',
             'databases' => 'array',
             'excludes' => 'array',
+            'own_retention' => 'boolean',
             'daily' => 'integer',
             'weekly' => 'integer',
             'monthly' => 'integer',

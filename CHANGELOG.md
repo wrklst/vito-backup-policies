@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **How long backups are kept is set on the page**: the number of days, weeks, months and years, at the top for all
+  sites (by an admin of Vito) and with "Change" for a single site. Over the API with `GET` and `PUT …/retention`.
+- **No yearly backups by default any more**: 7 daily, 4 weekly and 12 monthly, so nothing is older than about a year.
+  **Plans that were never changed follow this after the update.** If you want yearly backups, set the number of years
+  before the next night. Plans with other numbers keep them.
+
 ## 0.3.2
 
 - The AWS CLI is only installed when its download carries the signature of the AWS CLI team. The archive and its

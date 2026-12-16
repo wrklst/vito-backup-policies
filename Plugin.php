@@ -48,6 +48,8 @@ class Plugin extends AbstractPlugin
 
         Route::middleware(['api', 'auth:sanctum', 'can-see-project'])->prefix(self::SITES)->group(function (): void {
             Route::get('/', [SiteBackupController::class, 'index'])->middleware('ability:read');
+            Route::get('/retention', [SiteBackupController::class, 'standard'])->middleware('ability:read');
+            Route::put('/retention', [SiteBackupController::class, 'standard'])->middleware('ability:write');
             Route::put('/sites/{site}', [SiteBackupController::class, 'configure'])->middleware('ability:write')->whereNumber('site');
             Route::post('/sites/{site}/run', [SiteBackupController::class, 'start'])->middleware('ability:write')->whereNumber('site');
             Route::get('/sites/{site}/runs', [SiteBackupController::class, 'runs'])->middleware('ability:read')->whereNumber('site');
@@ -65,6 +67,7 @@ class Plugin extends AbstractPlugin
         Route::middleware(['web', 'auth', 'has-project'])->prefix(SiteBackupPageController::PATH)->group(function (): void {
             Route::get('/', [SiteBackupPageController::class, 'index']);
             Route::post('/servers/{server}/enable', [SiteBackupPageController::class, 'enableServer'])->whereNumber('server');
+            Route::post('/retention', [SiteBackupPageController::class, 'standard']);
             Route::post('/sites/{site}/plan', [SiteBackupPageController::class, 'plan'])->whereNumber('site');
             Route::post('/sites/{site}/run', [SiteBackupPageController::class, 'run'])->whereNumber('site');
             Route::post('/runs/{run}/restore', [SiteBackupPageController::class, 'restore'])->whereNumber('run');

@@ -4,6 +4,7 @@ namespace App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models;
 
 use App\Models\Backup;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -43,7 +44,7 @@ class BackupPolicy extends Model
 
     public function describe(): string
     {
-        return "{$this->daily} daily, {$this->weekly} weekly, {$this->monthly} monthly, ".($this->yearly === null ? 'one of every year' : "{$this->yearly} yearly");
+        return Retention::describe($this->daily, $this->weekly, $this->monthly, $this->yearly);
     }
 
     /**

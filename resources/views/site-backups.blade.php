@@ -5,6 +5,8 @@
     $base = url('/site-backups');
     // Inside Vito's layout the page runs in a frame and shows one server; every form has to come back to that.
     $suffix = $query === [] ? '' : '?'.http_build_query($query);
+    $kinds = ['daily' => 'days', 'weekly' => 'weeks', 'monthly' => 'months', 'yearly' => 'years'];
+    $keeps = fn (array $numbers): string => \App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention::describe(...$numbers);
     $size = function (?int $bytes): string {
         if ($bytes === null) { return '–'; }
         foreach (['B', 'KB', 'MB', 'GB', 'TB'] as $unit) { if ($bytes < 1024 || $unit === 'TB') { return ($unit === 'B' ? $bytes : number_format($bytes, $bytes < 10 ? 1 : 0)).' '.$unit; } $bytes /= 1024; }
@@ -62,7 +64,7 @@
         .btn-primary[disabled]:hover { background: var(--accent); opacity: .5; }
         .btn-danger { color: var(--bad-text); }
         .btn:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-        select, input[type=text] { height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; }
+        select, input[type=text], input[type=number] { height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; }
         .notice { margin-top: 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--info-bg); color: var(--info-text); }
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
         .site { border-top: 1px solid var(--border); }
@@ -82,6 +84,15 @@
         td { padding: 6px 8px 6px 0; border-bottom: 1px dashed var(--border); vertical-align: top; }
         pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--row); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
         .restore { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .keep { margin-top: 20px; padding: 14px; }
+        .keep h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+        .numbers { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+        .numbers label { display: inline-flex; gap: 6px; align-items: center; }
+        .numbers input[type=number] { width: 64px; }
+        .own > summary { display: inline; padding: 0; color: var(--muted); text-decoration: underline; }
+        .own > summary:hover { background: none; color: var(--text); }
+        .own[open] { flex-basis: 100%; }
+        .own .numbers { padding-top: 8px; }
         .restore input[type=text] { width: 190px; }
         @media (max-width: 760px) { summary { grid-template-columns: 1fr auto; } summary > .cell { display: none; } }
     </style>
@@ -98,6 +109,22 @@
     @if ($embed)
         <p class="muted" style="margin-top:8px">These are the backups of whole sites. <a href="#" onclick="window.parent.postMessage('site-backups:native', location.origin); return false;">Vito's own backups of single databases and directories</a> are still there.</p>
     @endif
+
+    <section class="card keep">
+        <h3>How long backups are kept</h3>
+        @if ($isAdmin)
+            <form method="post" action="{{ $base }}/retention{{ $suffix }}" class="numbers">
+                @csrf
+                @foreach ($kinds as $kind => $unit)
+                    <label><input type="number" name="{{ $kind }}" min="{{ $kind === 'daily' ? 1 : 0 }}" max="{{ $kind === 'yearly' ? 100 : 366 }}" required value="{{ $standard[$kind] }}"> {{ $unit }}</label>
+                @endforeach
+                <button class="btn">Save</button>
+            </form>
+        @else
+            <p>{{ ucfirst($keeps($standard)) }}</p>
+        @endif
+        <p class="muted" style="margin-top:8px">One backup of each of the last days, weeks, months and years; 0 keeps none of that kind. Holds for every site without numbers of its own.</p>
+    </section>
 
     @forelse ($servers as $server)
         @php
@@ -155,7 +182,22 @@
                                 @if ($plan)
                                     <form method="post" action="{{ $base }}/sites/{{ $site->id }}/run{{ $suffix }}">@csrf<button class="btn btn-primary" @disabled($last?->isOpen())>Back up now</button></form>
                                     <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}">@csrf<input type="hidden" name="enabled" value="{{ $plan->enabled ? 0 : 1 }}"><button class="btn">{{ $plan->enabled ? 'Pause nightly backups' : 'Resume nightly backups' }}</button></form>
-                                    <span class="muted">Keeps {{ $plan->describe() }}.</span>
+                                    <span class="muted">Keeps {{ $plan->describe() }}{{ $plan->own_retention ? ' (own numbers)' : '' }}</span>
+                                    <details class="own">
+                                        <summary>Change</summary>
+                                        <div class="numbers">
+                                            <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}" class="numbers">
+                                                @csrf
+                                                @foreach ($kinds as $kind => $unit)
+                                                    <label><input type="number" name="{{ $kind }}" min="{{ $kind === 'daily' ? 1 : 0 }}" max="{{ $kind === 'yearly' ? 100 : 366 }}" required value="{{ $plan->retention()[$kind] ?? 100 }}"> {{ $unit }}</label>
+                                                @endforeach
+                                                <button class="btn">Save for this site</button>
+                                            </form>
+                                            @if ($plan->own_retention)
+                                                <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}">@csrf<input type="hidden" name="own_retention" value="0"><button class="btn">Back to the standard</button></form>
+                                            @endif
+                                        </div>
+                                    </details>
                                 @elseif ($available->isNotEmpty())
                                     <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}" class="restore">
                                         @csrf

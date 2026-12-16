@@ -60,7 +60,7 @@ test('a site gets a backup of its files and one of its database, taken daily and
         ->assertJsonCount(2, 'backups')
         ->assertJsonPath('backups.0.type', 'file')->assertJsonPath('backups.0.created', true)
         ->assertJsonPath('backups.1.type', 'database')
-        ->assertJsonPath('backups.0.keeps', '7 daily, 4 weekly, 12 monthly, one of every year');
+        ->assertJsonPath('backups.0.keeps', '7 daily, 4 weekly, 12 monthly');
 
     $file = Backup::query()->where('type', 'file')->sole();
     $database = Backup::query()->where('type', 'database')->sole();
@@ -100,10 +100,10 @@ test('a site whose database vito does not know gets its files backed up and says
 test('an existing backup is put under a policy and vito no longer deletes by its own number', function (): void {
     $backup = Backup::factory()->create(['server_id' => $this->server->id, 'storage_id' => $this->storage->id, 'database_id' => $this->database->id, 'keep_backups' => 3]);
 
-    $this->putJson("{$this->base}/backups/{$backup->id}", ['daily' => 7, 'weekly' => 4, 'monthly' => 12])->assertOk()->assertJsonPath('keeps', '7 daily, 4 weekly, 12 monthly, one of every year');
+    $this->putJson("{$this->base}/backups/{$backup->id}", ['daily' => 7, 'weekly' => 4, 'monthly' => 12])->assertOk()->assertJsonPath('keeps', '7 daily, 4 weekly, 12 monthly');
 
     expect($backup->refresh()->keep_backups)->toBe(BackupPolicy::VITO_KEEPS)
-        ->and(BackupPolicy::query()->where('backup_id', $backup->id)->sole())->monthly->toBe(12)->yearly->toBeNull();
+        ->and(BackupPolicy::query()->where('backup_id', $backup->id)->sole())->monthly->toBe(12)->yearly->toBe(0);
 
     // The site of the site's own backups takes the existing one over as well.
     $this->postJson("{$this->base}/sites/{$this->site->id}", ['storage' => $this->storage->id])->assertOk();

@@ -1,7 +1,7 @@
 # Backup Policies for VitoDeploy
 
 A plugin for [VitoDeploy](https://vitodeploy.com) that backs up whole sites: files and databases in one archive,
-every night, kept as daily, weekly, monthly and yearly backups, with restore.
+every night, kept for as long as you set, with restore.
 
 It also still offers its first feature, policies and API endpoints for Vito's own backups; see
 [Policies for Vito's own backups](#policies-for-vitos-own-backups).
@@ -29,7 +29,9 @@ backup that runs for an hour is not cut off by a queue timeout, and a failed one
 server one site is backed up after the other; servers run side by side. A failed backup is tried again after 20
 minutes, three times a night at most, and the project is notified.
 
-**Retention.** 7 daily, 4 weekly, 12 monthly and one of every year by default, per site; see below.
+**Retention.** 7 daily, 4 weekly and 12 monthly backups by default, and none beyond a year. The numbers of days, weeks,
+months and years are set at the top of the page for all sites (by an admin of Vito), and for a single site with
+"Change" beside it. What is no longer kept is deleted after the next backup of the site. See below for the rules.
 
 **Restore.** Any backup can be put back onto its site: files, databases, or both. The present state is backed up
 first. The archive is fetched and unpacked beside the site and only then put in place; files the backup does not
@@ -51,6 +53,7 @@ Below `/api/projects/{project}/servers/{server}/site-backups`, with an API key o
 | Method | Path | Does |
 | --- | --- | --- |
 | `GET` | `/` | The sites of the server with their plan, their last backup and their last good one |
+| `GET`, `PUT` | `/retention` | How long backups are kept of all sites without their own numbers, in the whole Vito. `PUT` takes an admin |
 | `PUT` | `/sites/{site}` | Back the site up, or change how. With `run` the first backup starts at once |
 | `POST` | `/sites/{site}/run` | Take a backup now |
 | `GET` | `/sites/{site}/runs` | The backups of the site |
@@ -62,7 +65,8 @@ Below `/api/projects/{project}/servers/{server}/site-backups`, with an API key o
 
 `PUT /sites/{site}` takes `storage` (ID of a storage provider), `databases` (list of names; left out, the plugin
 looks for them), `excludes` (paths inside the site that are left out, such as `wp-content/cache`), `enabled`, and
-`daily`, `weekly`, `monthly`, `yearly`.
+`daily`, `weekly`, `monthly`, `yearly`. Numbers that are sent become the site's own; `own_retention` = `false` takes it
+back to the standard of all sites.
 
 An archive holds `manifest.json` (what was backed up), `contents` (numbers to check against), `database/<name>.sql.gz`
 and `files/`. It can be unpacked with `tar` anywhere.
@@ -85,10 +89,10 @@ keeps the newest file of
 - each of the last 7 days that have a backup,
 - each of the last 4 weeks (Monday to Sunday),
 - each of the last 12 months,
-- every year, or of the last N years if a number is given.
+- each of the last N years, where a number of years is set; none by default.
 
 Everything else is deleted through Vito, which removes it from the storage as well. One file can stand for several
-periods, so with the default a backup holds at most 7 + 4 + 12 files plus one per year, and usually a few less.
+periods, so with the default a backup holds at most 7 + 4 + 12 files, and usually a few less.
 
 Details that matter:
 
@@ -100,7 +104,7 @@ Details that matter:
 - Vito deletes the oldest files beyond its own "keep" number. The plugin sets that number to 100,000 for backups
   under a policy, and sets it back should somebody lower it, so that the policy decides alone.
 - Every backup file is a full archive. Vito has no incremental backups, so the files of a site are stored up to 23
-  times plus once per year.
+  times.
 
 ## API
 
@@ -124,7 +128,7 @@ need what the Backups page needs: read access to list, the right to manage the s
 | `types` | `["file", "database"]` | Leave one out to back up only the other |
 | `time` | spread over 01:00 to 04:59 | Time of day, `HH:MM`, in Vito's timezone. The files follow the database 30 minutes later |
 | `daily`, `weekly`, `monthly` | 7, 4, 12 | How many of each to keep |
-| `yearly` | one of every year | How many years to keep one of |
+| `yearly` | 0 | How many years to keep one of. `null` keeps one of every year |
 
 ```sh
 curl -X POST https://vito.example.com/api/projects/1/servers/2/backup-policies/sites/5 \
@@ -174,8 +178,7 @@ Uninstalling removes the policies. The backups and their files stay; Vito's "kee
 
 ## Limitations
 
-- No user interface of its own. Policies are set through the API; the backups are visible in Vito.
-- Paths cannot be excluded from a file backup; Vito archives the whole directory.
+- Policies for Vito's own backups are set through the API only, and cannot exclude paths.
 - The plugin calls Vito's internal backup actions, which are not a public interface. `bin/ci` runs the tests against
   a Vito release and the release branch, including Vito's cached routes and configuration.
 

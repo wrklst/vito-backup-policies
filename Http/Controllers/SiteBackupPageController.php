@@ -10,6 +10,8 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteSettings;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Download;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Target;
@@ -47,6 +49,8 @@ class SiteBackupPageController extends Controller
             'storages' => fn (Server $server) => StorageProvider::query()->where(fn ($query) => $query->whereNull('project_id')->orWhere('project_id', $server->project_id))->get()->filter(fn (StorageProvider $storage): bool => Target::supports($storage)),
             'canChange' => fn (Site $site): bool => (bool) $request->user()->can('update', [$site, $site->server]),
             'busy' => $runs->flatten()->contains(fn (SiteRun $run): bool => $run->isOpen()) || $restores->flatten()->contains(fn (SiteRestore $restore): bool => $restore->isOpen()),
+            'standard' => SiteSettings::retention(),
+            'isAdmin' => $request->user()->isAdmin(),
             'startsAt' => Manager::STARTS_AT.' '.config('app.timezone'),
             'embed' => $request->boolean('embed'),
             'query' => array_filter(['embed' => $request->boolean('embed') ? 1 : null, 'server' => $request->filled('server') ? $request->integer('server') : null]),
@@ -92,13 +96,32 @@ class SiteBackupPageController extends Controller
         return $this->back("{$added} sites of {$server->name} are backed up from now on. Their first backup starts within a minute, one site after the other.");
     }
 
+    /**
+     * Set how long the backups of all sites are kept that have no numbers of their own.
+     */
+    public function standard(Request $request): RedirectResponse
+    {
+        app(SchemaManager::class)->ensureInstalled();
+        abort_unless($request->user()->isAdmin(), 403);
+
+        SiteSettings::keep(array_filter($request->validate(Retention::rules()), fn (mixed $value): bool => $value !== null));
+
+        return $this->back('Sites keep '.Retention::describe(...SiteSettings::retention()).'. What is older is deleted after the next backup of each site.');
+    }
+
     public function plan(Request $request, Manager $manager, int $site): RedirectResponse
     {
         $site = $this->changeable($request, $site);
-        $manager->plan($site, array_filter([
+        $plan = $manager->plan($site, array_filter([
             'storage' => $request->filled('storage') ? $request->integer('storage') : null,
             'enabled' => $request->has('enabled') ? $request->boolean('enabled') : null,
+            'own_retention' => $request->has('own_retention') ? $request->boolean('own_retention') : null,
+            ...$request->only(array_keys(Retention::STANDARD)),
         ], fn (mixed $value): bool => $value !== null));
+
+        if ($request->hasAny(['own_retention', ...array_keys(Retention::STANDARD)])) {
+            return $this->back("{$site->domain} keeps {$plan->describe()}. What is older is deleted after its next backup.");
+        }
 
         return $this->back($request->has('enabled') && ! $request->boolean('enabled')
             ? "{$site->domain} is no longer backed up. The backups it has stay."

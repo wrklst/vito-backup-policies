@@ -10,6 +10,8 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteSettings;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Download;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
 use Illuminate\Http\JsonResponse;
@@ -50,6 +52,23 @@ class SiteBackupController extends Controller
         $run = $request->boolean('run') ? $manager->queue($site) : null;
 
         return response()->json(['site' => $site->id, 'domain' => $site->domain, 'plan' => self::plan($plan), 'run' => $run ? self::run($run) : null]);
+    }
+
+    /**
+     * How long the backups of all sites are kept that have no numbers of their own. Holds for the whole Vito, so only
+     * its admins change it.
+     */
+    public function standard(Request $request, Project $project, Server $server): JsonResponse
+    {
+        $this->prepare($project, $server);
+        $this->authorize('view', [$server]);
+
+        if ($request->isMethod('put')) {
+            abort_unless((bool) $request->user()?->isAdmin(), 403);
+            SiteSettings::keep(array_filter($request->validate(Retention::rules()), fn (mixed $value): bool => $value !== null));
+        }
+
+        return response()->json([...$numbers = SiteSettings::retention(), 'keeps' => Retention::describe(...$numbers)]);
     }
 
     public function start(Manager $manager, Project $project, Server $server, Site $site): JsonResponse
@@ -142,7 +161,8 @@ class SiteBackupController extends Controller
             'databases' => $plan->databases,
             'excludes' => $plan->excludes ?? [],
             'keeps' => $plan->describe(),
-            'daily' => $plan->daily, 'weekly' => $plan->weekly, 'monthly' => $plan->monthly, 'yearly' => $plan->yearly,
+            'own_retention' => $plan->own_retention,
+            ...$plan->retention(),
         ];
     }
 
