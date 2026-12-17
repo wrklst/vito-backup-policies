@@ -342,7 +342,7 @@ test('a restore needs the domain typed, backs up the present state first and the
     foreach ([
         "aws s3 cp 's3://backups/{$run->path}' - --no-progress",
         'sudo tar -xf - -C "$R/stage"',
-        'sudo rsync -a --delete "${PROTECT[@]}" "$R/stage/files/" "$SITE/"',
+        'sudo rsync -a --checksum --delete "${PROTECT[@]}" "$R/stage/files/" "$SITE/"',
         "sudo chown -R -h 'shop':'shop' \"\$SITE\"",
         // An archive is only as trustworthy as its storage: no links where files and directories belong, and a
         // dump only under the name of a database.

@@ -86,7 +86,7 @@ beforeEach(function (): void {
                         *Mounts*) field "$4" mounts ;;
                         '{{.Image}}') field "$4" imageid ;;
                     esac ;;
-                image) if [ "$3" = -f ]; then cat "$D/digests/$5" 2> /dev/null || exit 1; else [ -f "$D/loaded" ]; fi ;;
+                image) if [ "$3" = -f ]; then cat "$D/digests/$5" 2> /dev/null || exit 1; else [ -f "$D/loaded" ] || exit 1; fi ;;
                 exec)
                     if [ "$2" = -i ]; then cat > "$D/imported"; else
                         case "$*" in *pg_dumpall*) printf -- '-- dump\n--\n-- PostgreSQL database cluster dump complete\n--\n' ;; esac
@@ -94,7 +94,7 @@ beforeEach(function (): void {
                 save) echo "an image" > "$4" ;;
                 load) touch "$D/loaded" ;;
                 logs) echo 'PostgreSQL init process complete; ready for start up.' ;;
-                volume) if [ "$2" = inspect ]; then if [ "$3" = -f ]; then cat "$D/volumes/$5"; else [ -f "$D/volumes/$3" ]; fi; fi ;;
+                volume) if [ "$2" = inspect ]; then if [ "$3" = -f ]; then cat "$D/volumes/$5"; else [ -f "$D/volumes/$3" ] || exit 1; fi; fi ;;
             esac
             exit 0
             BASH,
