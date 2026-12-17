@@ -87,9 +87,9 @@ test('a backup copies the files first, dumps the databases into the copy and sen
         'setsid nohup bash /home/vito/.site-backups/run-'.$run->id.'/run.sh',
         "SITE='/home/shop/shop.example'",
         'sudo cp -al "$SITE" "$R/snapshot/files"',
-        "leave_out 'wp-content/cache'",
+        "drop 'wp-content/cache'",
         // What is taken out of the copy is removed as root, so only where it really lies inside the copy.
-        'case "$real" in "$R/snapshot/files"/*) sudo rm -rf --one-file-system "$real" ;;',
+        'case "$real" in "$R/snapshot/files"/*) sudo rm -rf --one-file-system "$real"; LINES+=("EXCLUDE=$1") ;;',
         // The script holds the credentials of the storage and does not stay on the disk while it runs.
         "exec >> \"\$R/log\" 2>&1\n# This file holds the credentials",
         "for DB in 'shop_db'; do",

@@ -1,6 +1,7 @@
 @php
     use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRestore;
     use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+    use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Modes;
 
     $base = url('/site-backups');
     // Inside Vito's layout the page runs in a frame and shows one server; every form has to come back to that.
@@ -93,6 +94,11 @@
         .own > summary:hover { background: none; color: var(--text); }
         .own[open] { flex-basis: 100%; }
         .own .numbers { padding-top: 8px; }
+        .what { display: grid; gap: 10px; max-width: 640px; padding-top: 8px; }
+        .what label { display: grid; gap: 4px; }
+        .what select, .what textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card, transparent); color: inherit; }
+        .what textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+        .what .btn { justify-self: start; }
         .restore input[type=text] { width: 190px; }
         @media (max-width: 760px) { summary { grid-template-columns: 1fr auto; } summary > .cell { display: none; } }
     </style>
@@ -197,6 +203,33 @@
                                                 <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}">@csrf<input type="hidden" name="own_retention" value="0"><button class="btn">Back to the standard</button></form>
                                             @endif
                                         </div>
+                                    </details>
+                                    @php
+                                        $mode = $plan->modeOrAuto();
+                                        $found = $good?->mode;
+                                        $deployed = Modes::deployed($site);
+                                    @endphp
+                                    <details class="own">
+                                        <summary>What is backed up: {{ Modes::LABELS[$mode] }}{{ $mode === Modes::AUTO && $found ? ', found out: '.Modes::LABELS[$found] : '' }}{{ $plan->paths ? ' + '.count($plan->paths).' listed' : '' }}</summary>
+                                        <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}" class="what">
+                                            @csrf
+                                            <p class="muted">{{ ucfirst(Modes::describe($mode === Modes::AUTO && $found ? $found : $mode, $deployed)) }}.</p>
+                                            <label>Kind of site
+                                                <select name="mode">
+                                                    @foreach (Modes::LABELS as $value => $label)
+                                                        <option value="{{ $value }}" @selected($value === $mode)>{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </label>
+                                            <label>Also these files and folders, one a line
+                                                <textarea name="paths" rows="3" placeholder="storage/app/private{{ $isAdmin ? "\n/etc/nginx/conf.d/extra.conf" : '' }}">{{ implode("\n", $plan->paths ?? []) }}</textarea>
+                                            </label>
+                                            <label>Databases, one a line; empty finds them by itself
+                                                <textarea name="databases" rows="2">{{ implode("\n", $plan->databases ?? []) }}</textarea>
+                                            </label>
+                                            <p class="muted">Paths are relative to the site{{ $isAdmin ? '; as an administrator you may also list absolute paths anywhere on the server' : '' }}. With "Only what is listed" nothing else is taken.</p>
+                                            <button class="btn">Save</button>
+                                        </form>
                                     </details>
                                 @elseif ($available->isNotEmpty())
                                     <form method="post" action="{{ $base }}/sites/{{ $site->id }}/plan{{ $suffix }}" class="restore">

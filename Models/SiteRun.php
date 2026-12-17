@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property ?string $path
  * @property ?int $size
  * @property ?int $files
+ * @property ?string $mode What the backup holds, as the server found it out.
  * @property ?list<array{name: string, tables: int, bytes: int}> $databases
  * @property ?string $message
  * @property ?string $log

@@ -25,7 +25,7 @@ use Throwable;
  */
 class Manager
 {
-    public const string VERSION = '0.3.0';
+    public const string VERSION = '0.5.0';
 
     /**
      * When the nightly round starts, in the timezone Vito runs in.
@@ -46,8 +46,11 @@ class Manager
      * Have a site backed up, or change how.
      *
      * @param  array<string, mixed>  $input
+     * @param  bool  $anywhere  Whether files and folders outside the site may be listed: only by an administrator of
+     *                          Vito, because the backup reads them as root and whoever may change the site may
+     *                          download its archive.
      */
-    public function plan(Site $site, array $input): SitePlan
+    public function plan(Site $site, array $input, bool $anywhere = false): SitePlan
     {
         $existing = SitePlan::query()->where('site_id', $site->id)->first();
 
@@ -59,8 +62,29 @@ class Manager
             'excludes' => ['nullable', 'array'],
             'excludes.*' => ['string', 'max:255'],
             'own_retention' => ['nullable', 'boolean'],
+            'mode' => ['nullable', 'string', 'in:'.implode(',', Modes::ALL)],
+            'paths' => ['nullable', 'array', 'max:50'],
+            'paths.*' => ['string', 'max:500'],
             ...Retention::rules(),
         ])->validate();
+
+        foreach ($input['paths'] ?? [] as $listed) {
+            if (! Modes::validPath($listed)) {
+                throw ValidationException::withMessages(['paths' => "Not a path that can be backed up: {$listed}. Plain characters only, no way up with \"..\"."]);
+            }
+
+            if (str_starts_with($listed, '/') && ! $anywhere && ! in_array($listed, $existing->paths ?? [], true)) {
+                throw ValidationException::withMessages(['paths' => "Only an administrator of Vito may list files outside the site: {$listed}. Write it relative to the site."]);
+            }
+        }
+
+        $mode = array_key_exists('mode', $input) ? ($input['mode'] === Modes::AUTO ? null : $input['mode']) : $existing?->mode;
+        $paths = array_key_exists('paths', $input) ? array_values(array_unique(array_map(fn (string $listed): string => rtrim($listed, '/') ?: '/', $input['paths'] ?? []))) : ($existing->paths ?? []);
+        $databases = array_key_exists('databases', $input) ? $input['databases'] : $existing?->databases;
+
+        if ($mode === Modes::CUSTOM && $paths === [] && ($databases ?? []) === []) {
+            throw ValidationException::withMessages(['paths' => 'List at least one file, folder or database to back up.']);
+        }
 
         $storage = isset($input['storage'])
             ? StorageProvider::query()->where('id', $input['storage'])->where(fn ($query) => $query->whereNull('project_id')->orWhere('project_id', $site->server->project_id))->first()
@@ -83,7 +107,9 @@ class Manager
             'server_id' => $site->server_id,
             'storage_id' => $storage->id,
             'enabled' => $input['enabled'] ?? $existing->enabled ?? true,
-            'databases' => array_key_exists('databases', $input) ? $input['databases'] : $existing?->databases,
+            'databases' => $databases,
+            'mode' => $mode,
+            'paths' => $paths === [] ? null : $paths,
             'excludes' => array_key_exists('excludes', $input) ? $input['excludes'] : $existing?->excludes,
             'own_retention' => $own,
             ...$numbers,
@@ -244,6 +270,7 @@ class Manager
                 'aliases' => $site->aliases,
                 'site_id' => $site->id,
                 'type' => $site->type,
+                'mode' => $plan->modeOrAuto(),
                 'path' => $site->basePath(),
                 'web_directory' => $site->web_directory,
                 'user' => $site->user,
@@ -299,7 +326,7 @@ class Manager
                 continue;
             }
 
-            $run->forceFill(['log' => $state['log'], 'size' => $state['size'], 'files' => $state['files'], 'databases' => $state['databases']]);
+            $run->forceFill(['log' => $state['log'], 'size' => $state['size'], 'files' => $state['files'], 'mode' => $state['mode'], 'databases' => $state['databases']]);
             $this->closeRun($run, $state['status'] === SiteRun::CREATED ? SiteRun::CREATED : SiteRun::FAILED, $state['message']);
             $this->forget($run->server, $run->workDirectory());
         }
@@ -324,12 +351,12 @@ class Manager
     }
 
     /**
-     * @return array{status: ?string, message: ?string, size: ?int, files: ?int, databases: list<array{name: string, tables: int, bytes: int}>, log: string}|null
-     *                                                                                                                                                            Null when the server could not be asked right now.
+     * @return array{status: ?string, message: ?string, size: ?int, files: ?int, mode: ?string, databases: list<array{name: string, tables: int, bytes: int}>, log: string}|null
+     *                                                                                                                                                                           Null when the server could not be asked right now.
      */
     private function ask(?Server $server, string $directory, ?CarbonInterface $startedAt): ?array
     {
-        $lost = fn (string $message): array => ['status' => 'failed', 'message' => $message, 'size' => null, 'files' => null, 'databases' => [], 'log' => ''];
+        $lost = fn (string $message): array => ['status' => 'failed', 'message' => $message, 'size' => null, 'files' => null, 'mode' => null, 'databases' => [], 'log' => ''];
 
         if ($server === null) {
             return $lost('The server no longer exists.');

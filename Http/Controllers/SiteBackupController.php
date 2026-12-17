@@ -48,7 +48,7 @@ class SiteBackupController extends Controller
         $this->site($project, $server, $site);
         $this->authorize('update', [$site, $server]);
 
-        $plan = $manager->plan($site, $request->all());
+        $plan = $manager->plan($site, $request->all(), (bool) $request->user()?->isAdmin());
         $run = $request->boolean('run') ? $manager->queue($site) : null;
 
         return response()->json(['site' => $site->id, 'domain' => $site->domain, 'plan' => self::plan($plan), 'run' => $run ? self::run($run) : null]);
@@ -160,6 +160,8 @@ class SiteBackupController extends Controller
             'storage' => $plan->storage_id,
             'databases' => $plan->databases,
             'excludes' => $plan->excludes ?? [],
+            'mode' => $plan->modeOrAuto(),
+            'paths' => $plan->paths ?? [],
             'keeps' => $plan->describe(),
             'own_retention' => $plan->own_retention,
             ...$plan->retention(),
@@ -180,6 +182,8 @@ class SiteBackupController extends Controller
             'path' => $run->path,
             'size' => $run->size,
             'files' => $run->files,
+            // What the backup holds, as the server found it out: wordpress, laravel, docker, site or custom.
+            'mode' => $run->mode,
             'databases' => $run->databases ?? [],
             'message' => $run->message,
             'created_at' => $run->created_at?->toIso8601String(),

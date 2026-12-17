@@ -7,6 +7,7 @@ use App\Models\Site;
 use App\Models\StorageProvider;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Modes;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $enabled
  * @property ?list<string> $databases
  * @property ?list<string> $excludes
+ * @property ?string $mode What the backup holds, see Modes. Null: found out at every backup.
+ * @property ?list<string> $paths Files and folders listed by hand, in any mode.
  * @property bool $own_retention Whether the four numbers count, or the standard of all sites.
  * @property int $daily
  * @property int $weekly
@@ -35,6 +38,11 @@ class SitePlan extends Model
     protected $table = SchemaManager::PLANS;
 
     protected $guarded = [];
+
+    public function modeOrAuto(): string
+    {
+        return in_array($this->mode, Modes::ALL, true) ? (string) $this->mode : Modes::AUTO;
+    }
 
     /**
      * @return BelongsTo<Site, $this>
@@ -92,6 +100,7 @@ class SitePlan extends Model
             'enabled' => 'boolean',
             'databases' => 'array',
             'excludes' => 'array',
+            'paths' => 'array',
             'own_retention' => 'boolean',
             'daily' => 'integer',
             'weekly' => 'integer',

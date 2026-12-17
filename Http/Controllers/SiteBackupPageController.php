@@ -14,6 +14,7 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteSettings;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Retention;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Download;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Manager;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Modes;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Sites\Target;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -112,12 +113,29 @@ class SiteBackupPageController extends Controller
     public function plan(Request $request, Manager $manager, int $site): RedirectResponse
     {
         $site = $this->changeable($request, $site);
-        $plan = $manager->plan($site, array_filter([
-            'storage' => $request->filled('storage') ? $request->integer('storage') : null,
-            'enabled' => $request->has('enabled') ? $request->boolean('enabled') : null,
-            'own_retention' => $request->has('own_retention') ? $request->boolean('own_retention') : null,
-            ...$request->only(array_keys(Retention::STANDARD)),
-        ], fn (mixed $value): bool => $value !== null));
+        $what = [];
+
+        // The form of what is backed up sends the mode and the lists as text, one entry a line.
+        if ($request->has('mode')) {
+            $lines = fn (string $field): array => array_values(array_filter(array_map('trim', preg_split('/[\r\n,]+/', (string) $request->input($field)) ?: []), fn (string $line): bool => $line !== ''));
+            $what = ['mode' => (string) $request->input('mode'), 'paths' => $lines('paths'), 'databases' => $lines('databases') ?: null];
+        }
+
+        try {
+            $plan = $manager->plan($site, array_filter([
+                ...$what,
+                'storage' => $request->filled('storage') ? $request->integer('storage') : null,
+                'enabled' => $request->has('enabled') ? $request->boolean('enabled') : null,
+                'own_retention' => $request->has('own_retention') ? $request->boolean('own_retention') : null,
+                ...$request->only(array_keys(Retention::STANDARD)),
+            ], fn (mixed $value, string $key): bool => $value !== null || in_array($key, ['paths', 'databases'], true), ARRAY_FILTER_USE_BOTH), (bool) $request->user()->isAdmin());
+        } catch (ValidationException $exception) {
+            return $this->back((string) collect($exception->errors())->flatten()->first());
+        }
+
+        if ($what !== []) {
+            return $this->back("{$site->domain}: ".Modes::describe($plan->modeOrAuto(), Modes::deployed($site)).' from the next backup on.');
+        }
 
         if ($request->hasAny(['own_retention', ...array_keys(Retention::STANDARD)])) {
             return $this->back("{$site->domain} keeps {$plan->describe()}. What is older is deleted after its next backup.");

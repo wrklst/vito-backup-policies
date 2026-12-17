@@ -79,6 +79,15 @@ class SchemaManager
             DB::table(self::PLANS)->whereNot(fn ($query) => $query->where(['daily' => 7, 'weekly' => 4, 'monthly' => 12])->whereNull('yearly'))->update(['own_retention' => true]);
         }
 
+        if (! Schema::hasColumn(self::PLANS, 'mode')) {
+            Schema::table(self::PLANS, function (Blueprint $table): void {
+                // What a backup holds, by the kind of site. Null: found out at every backup.
+                $table->string('mode')->nullable();
+                // Files and folders listed by hand, in any mode.
+                $table->json('paths')->nullable();
+            });
+        }
+
         if (! Schema::hasTable(self::RUNS)) {
             Schema::create(self::RUNS, function (Blueprint $table): void {
                 $table->id();
@@ -99,6 +108,10 @@ class SchemaManager
                 $table->timestamp('finished_at')->nullable();
                 $table->timestamps();
             });
+        }
+
+        if (! Schema::hasColumn(self::RUNS, 'mode')) {
+            Schema::table(self::RUNS, fn (Blueprint $table) => $table->string('mode')->nullable());
         }
 
         if (! Schema::hasTable(self::RESTORES)) {
