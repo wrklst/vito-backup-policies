@@ -27,6 +27,24 @@ The plugin takes backups differently:
 The work runs on the server itself, detached from Vito, and writes a log; Vito looks after it once a minute. A
 backup that runs for an hour is not cut off by a queue timeout, and a failed one tells what the server said.
 
+**What a backup holds** depends on the kind of site. It is found out at every backup, or chosen per site under
+"What is backed up":
+
+| Kind | Files | Databases |
+| --- | --- | --- |
+| WordPress (has a `wp-config.php`) | The whole site without `wp-content/cache` and `wp-content/upgrade` | The one named in `wp-config.php` |
+| Laravel (has an `artisan`), deployed from a repository with auto deployment | `storage`, `.env`, and whatever the current release links to outside the releases: shared folders, files kept per installation. The code comes back with the next deployment | The one named in `.env` (MySQL) |
+| Laravel, not deployed | The whole site without `node_modules` | The one named in `.env` |
+| Docker (a compose project lives in the site) | The whole site with its compose files, the volumes of the containers and their folders outside the site, images no registry has | Every database container (PostgreSQL, MySQL, MariaDB) as a dump of all its databases |
+| Whole site (anything else) | The directory of the site | The ones listed, or the one named like the site user |
+| Only what is listed | Nothing but the files and folders listed | Nothing but the databases listed |
+
+**Files and folders listed by hand** are added in every mode: relative to the site, or, for an administrator of Vito,
+anywhere on the server.
+
+Images that can be pulled from a registry again are a cache and are not saved. The files of a running database
+container are not copied either: they change while they are read, so its dump stands for them.
+
 **Schedule.** Every night at 01:00 (Vito's timezone) every site without a backup of that night is put in line. On a
 server one site is backed up after the other; servers run side by side. A failed backup is tried again after 20
 minutes, three times a night at most, and the project is notified.
@@ -38,6 +56,9 @@ months and years are set at the top of the page for all sites (by an admin of Vi
 **Restore.** Any backup can be put back onto its site: files, databases, or both. The present state is backed up
 first. The archive is fetched and unpacked beside the site and only then put in place; files the backup does not
 have are removed, paths the plan leaves out are left alone, and the databases are emptied and filled from the dump.
+Of a Laravel site deployed from a repository only its parts are put back; the releases stay as they are. The containers
+of a Docker site are stopped while their files and volumes are put back, and started again after it. A database in a
+container is started on empty data and filled from its dump; its data as it was stays beside it until that worked.
 
 **Where.** On Vito's own Backups pages: "Backups" in the main navigation lists every site of every server, "Backups"
 in the menu of a server the sites of that server. The plugin's page is shown there inside Vito's layout; Vito's own
@@ -65,13 +86,15 @@ Below `/api/projects/{project}/servers/{server}/site-backups`, with an API key o
 | `POST` | `/runs/{run}/restore` | Restore it. Needs `confirm` with the domain; `what` is `all`, `files` or `database` |
 | `GET` | `/restores/{restore}` | How a restore is doing, with its log |
 
-`PUT /sites/{site}` takes `storage` (ID of a storage provider), `databases` (list of names; left out, the plugin
-looks for them), `excludes` (paths inside the site that are left out, such as `wp-content/cache`), `enabled`, and
+`PUT /sites/{site}` takes `storage` (ID of a storage provider), `mode` (`auto`, `wordpress`, `laravel`, `docker`,
+`site` or `custom`), `paths` (files and folders added by hand; absolute paths only from an administrator of Vito),
+`databases` (list of names; left out, the plugin looks for them), `excludes` (paths inside the site that are left out, such as `wp-content/cache`), `enabled`, and
 `daily`, `weekly`, `monthly`, `yearly`. Numbers that are sent become the site's own; `own_retention` = `false` takes it
 back to the standard of all sites.
 
-An archive holds `manifest.json` (what was backed up), `contents` (numbers to check against), `database/<name>.sql.gz`
-and `files/`. It can be unpacked with `tar` anywhere.
+An archive holds `manifest.json` (what was backed up), `contents` (the mode, the parts and numbers to check against),
+`database/<name>.sql.gz`, `files/` (the site, or the parts of it), `extra/` (files and folders listed outside the site)
+and `docker/` (`dumps/`, `volumes/`, `binds/`, `images/`). It can be unpacked with `tar` anywhere.
 
 ### Auto deployment
 
@@ -181,6 +204,13 @@ Uninstalling removes the policies. The backups and their files stay; Vito's "kee
 ## Limitations
 
 - Policies for Vito's own backups are set through the API only, and cannot exclude paths.
+- A Laravel site deployed from a repository keeps what is not in the repository only where it lies in `storage`, in
+  `.env` or in what the release links to. Files that a deployment leaves in the directory of the site otherwise (an
+  upload folder inside `public`, say) have to be listed by hand.
+- Databases of Laravel sites are dumped when they are MySQL or MariaDB on the server; a PostgreSQL or SQLite database
+  outside a container is not (SQLite inside `storage` is a file and is in the backup).
+- The Docker mode has been run against stand-ins for Docker in the tests, not yet against a real Docker host. Restoring
+  a database container replaces all of its databases with those of the dump.
 - The plugin calls Vito's internal backup actions, which are not a public interface. `bin/ci` runs the tests against
   a Vito release and the release branch, including Vito's cached routes and configuration.
 

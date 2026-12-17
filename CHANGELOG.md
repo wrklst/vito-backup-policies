@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0
+
+- **What a backup holds depends on the kind of site**, found out at every backup or chosen per site:
+  - **WordPress**: the whole site without `wp-content/cache` and `wp-content/upgrade`, and the database named in
+    `wp-config.php`.
+  - **Laravel** deployed from a repository with auto deployment: `storage`, `.env` and whatever the current release
+    links to outside the releases (shared folders, files kept per installation), and the database named in `.env`. The
+    code comes back with the next deployment. Not deployed: the whole site without `node_modules`.
+  - **Docker**: the whole site with its compose files, a dump of every database container, the volumes of the other
+    containers and their folders outside the site, and images that no registry has. Images that can be pulled again
+    are a cache and stay out.
+  - **Whole site**: the directory of the site, as up to 0.4.
+  - **Only what is listed**: nothing but the files, folders and databases listed for the site.
+- **Files and folders listed by hand** are added in every mode: relative to the site, or anywhere on the server when an
+  administrator of Vito lists them.
+- A restore puts back what the backup holds and nothing else: parts of a Laravel site, files listed by hand, volumes
+  and databases of containers. A database in a container is started on empty data and filled from its dump; its data
+  as it was stays beside it until that went through. The containers of the site are stopped during the restore and
+  started again after it.
+- A restore compares files by their content: one that was changed without changing its size and time was left as it
+  was.
+- The kind of site and the lists are set on the page ("What is backed up") and over the API (`mode`, `paths`); every
+  backup tells which mode it was taken in (`mode`).
+- Archives of earlier versions are restored as before.
+
 ## 0.4.0
 
 - **How long backups are kept is set on the page**: the number of days, weeks, months and years, at the top for all

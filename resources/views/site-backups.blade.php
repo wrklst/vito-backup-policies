@@ -285,7 +285,7 @@
                                 @endforeach
                                 </tbody>
                             </table>
-                            <p class="muted" style="margin-top:8px">A download is one .tar.gz with the files in <code>files/</code> and the databases in <code>database/</code>. A restore replaces what the site has now with what the backup holds; the present state is backed up first.</p>
+                            <p class="muted" style="margin-top:8px">A download is one .tar.gz with the files in <code>files/</code> and the databases in <code>database/</code>; files listed outside the site are in <code>extra/</code>, volumes and databases of containers in <code>docker/</code>. A restore replaces what the site has now with what the backup holds; the present state is backed up first.</p>
                         @endif
                     </div>
                 </details>
