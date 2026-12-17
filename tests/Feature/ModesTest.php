@@ -171,6 +171,9 @@ test('a laravel site deployed from its repository keeps storage, .env and what i
     ($this->write)('videos/intro.mp4', 'video');
     File::ensureDirectoryExists("{$this->siteDir}/releases/1/public");
     symlink('../../../videos', "{$this->siteDir}/releases/1/public/videos");
+    // artisan storage:link: a part inside a part is taken once, with the one around it.
+    ($this->write)('source/storage/app/public/logo.png', 'logo');
+    symlink('../../../source/storage/app/public', "{$this->siteDir}/releases/1/public/storage");
     $this->site->update(['repository' => 'shop/app']);
     GitHook::factory()->create(['site_id' => $this->site->id]);
     $this->databases = 'shop_app';
@@ -178,7 +181,9 @@ test('a laravel site deployed from its repository keeps storage, .env and what i
     $backup = ($this->backup)([]);
 
     expect($backup['contents'])->toContain('MODE=laravel')->toContain('FILESET=parts')->toContain('PART=source/.env')->toContain('PART=source/storage')->toContain('PART=videos')->toContain('DB=shop_app:')
-        ->not->toContain('PART=releases')
+        ->not->toContain('PART=releases')->not->toContain('PART=source/storage/app/public')
+        ->and(file_get_contents("{$backup['dir']}/files/source/storage/app/public/logo.png"))->toBe('logo')
+        ->and(file_exists("{$backup['dir']}/files/source/storage/app/public/public"))->toBeFalse()
         ->and($backup['run']->mode)->toBe('laravel')
         ->and(file_get_contents("{$backup['dir']}/files/source/storage/app/invoice.pdf"))->toBe('invoice')
         ->and(is_dir("{$backup['dir']}/files/releases"))->toBeFalse()

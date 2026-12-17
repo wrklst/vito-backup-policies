@@ -116,7 +116,6 @@ final class Scripts
         sudo rm -rf "\$R/snapshot" "\$R/work" && sudo mkdir -p "\$R/snapshot/database" "\$R/snapshot/files" "\$R/snapshot/extra" "\$R/snapshot/docker" && mkdir -p "\$R/work"
         LINES=()
         FILESET=none
-        declare -A TAKEN=()
 
         # A path of the site as it really is, relative to the site, or nothing when it leads out of it.
         inside() {
@@ -137,14 +136,20 @@ final class Scripts
             fi
             FILESET=whole
         }
-        take_part() {
-            [ -z "\${TAKEN[\$1]:-}" ] || return 0
-            sudo mkdir -p "\$(dirname "\$R/snapshot/files/\$1")"
-            copy "\$SITE/\$1" "\$R/snapshot/files/\$1" || fail "\$1 could not be copied."
-            TAKEN[\$1]=1
-            LINES+=("PART=\$1")
-            FILESET=parts
-            say "Taken: \$1"
+        # Parts of the site are noted first and copied together: one that lies inside another is in it already.
+        PART_LIST=()
+        take_part() { PART_LIST+=("\$1"); FILESET=parts; }
+        copy_parts() {
+            local part chosen=() taken
+            while IFS= read -r part; do
+                [ -n "\$part" ] || continue
+                for taken in "\${chosen[@]}"; do [[ "\$part" == "\$taken"/* ]] && continue 2; done
+                sudo mkdir -p "\$(dirname "\$R/snapshot/files/\$part")"
+                copy "\$SITE/\$part" "\$R/snapshot/files/\$part" || fail "\$part could not be copied."
+                chosen+=("\$part")
+                LINES+=("PART=\$part")
+                say "Taken: \$part"
+            done < <(printf '%s\\n' "\${PART_LIST[@]}" | LC_ALL=C sort -u)
         }
         # Something the site does not need back, taken out of the copy. Only what really lies inside the copy goes,
         # and a restore leaves it alone on the site.
@@ -233,6 +238,7 @@ final class Scripts
             while IFS= read -r DIR; do drop "\${DIR#"\$R/snapshot/files"/}"; done < <(sudo find "\$R/snapshot/files" -type d -name node_modules -prune 2> /dev/null)
         fi
         {$extras}
+        [ \${#PART_LIST[@]} -eq 0 ] || copy_parts
 
         # 3. Docker: the databases of the containers as dumps, their volumes and folders, and images no registry has.
         if [ "\$MODE" = docker ]; then
