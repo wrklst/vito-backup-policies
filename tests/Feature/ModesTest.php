@@ -48,6 +48,8 @@ beforeEach(function (): void {
 
     $stubs = [
         'sudo' => 'exec "$@"',
+        // The scripts hand some pipelines to sh with pipefail, which the dash of older runners does not know.
+        'sh' => 'exec bash "$@"',
         'apt-get' => 'exit 0',
         'systemctl' => 'exit 0',
         'chown' => 'exit 0',
