@@ -207,6 +207,18 @@ final class Scripts
                             take_part "\$REL"
                         done
                     done
+                    # What the current release links to outside the releases is shared between them and in no
+                    # repository: shared folders such as public/videos -> videos, files kept per installation.
+                    for B in current .deploy/current; do
+                        sudo test -L "\$SITE/\$B" || continue
+                        RELEASE=\$(sudo realpath "\$SITE/\$B")
+                        case "\$RELEASE" in "\$SITE"/*) ;; *) continue ;; esac
+                        while IFS= read -r LINK; do
+                            REL=\$(inside "\${LINK#"\$SITE"/}") || continue
+                            case "/\$REL/" in */releases/*) continue ;; esac
+                            sudo test -e "\$SITE/\$REL" && take_part "\$REL"
+                        done < <(sudo find "\$RELEASE" -maxdepth 4 -type l -not -path '*/vendor/*' -not -path '*/node_modules/*' 2> /dev/null)
+                    done
                     [ "\$FILESET" = parts ] || fail "Neither .env nor storage was found in the site."
                 else
                     take_site

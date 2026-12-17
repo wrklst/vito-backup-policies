@@ -157,7 +157,7 @@ function gnuTools(): void
     }
 }
 
-test('a laravel site deployed from its repository keeps storage and .env, and gets only those back', function (): void {
+test('a laravel site deployed from its repository keeps storage, .env and what its releases share, and gets only those back', function (): void {
     gnuTools();
     // Forge's layout: releases with links into what they share.
     ($this->write)('source/.env', "APP_NAME=shop\nDB_CONNECTION=mysql\nDB_DATABASE=\"shop_app\"\n");
@@ -167,13 +167,18 @@ test('a laravel site deployed from its repository keeps storage and .env, and ge
     symlink("{$this->siteDir}/source/.env", "{$this->siteDir}/releases/1/.env");
     symlink("{$this->siteDir}/source/storage", "{$this->siteDir}/releases/1/storage");
     symlink("{$this->siteDir}/releases/1", "{$this->siteDir}/current");
+    // A folder the releases share that is neither storage nor .env.
+    ($this->write)('videos/intro.mp4', 'video');
+    File::ensureDirectoryExists("{$this->siteDir}/releases/1/public");
+    symlink('../../../videos', "{$this->siteDir}/releases/1/public/videos");
     $this->site->update(['repository' => 'shop/app']);
     GitHook::factory()->create(['site_id' => $this->site->id]);
     $this->databases = 'shop_app';
 
     $backup = ($this->backup)([]);
 
-    expect($backup['contents'])->toContain('MODE=laravel')->toContain('FILESET=parts')->toContain('PART=source/.env')->toContain('PART=source/storage')->toContain('DB=shop_app:')
+    expect($backup['contents'])->toContain('MODE=laravel')->toContain('FILESET=parts')->toContain('PART=source/.env')->toContain('PART=source/storage')->toContain('PART=videos')->toContain('DB=shop_app:')
+        ->not->toContain('PART=releases')
         ->and($backup['run']->mode)->toBe('laravel')
         ->and(file_get_contents("{$backup['dir']}/files/source/storage/app/invoice.pdf"))->toBe('invoice')
         ->and(is_dir("{$backup['dir']}/files/releases"))->toBeFalse()

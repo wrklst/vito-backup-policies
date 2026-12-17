@@ -15,7 +15,7 @@ final class Modes
     /** The whole site and the database named in wp-config.php, without the caches of WordPress. */
     public const string WORDPRESS = 'wordpress';
 
-    /** Deployed from a repository: storage and .env. Otherwise the whole site without node_modules. The database named in .env. */
+    /** Deployed from a repository: storage, .env and what its release links to outside the releases. Otherwise the whole site without node_modules. The database named in .env. */
     public const string LARAVEL = 'laravel';
 
     /** The whole site with its compose files, the databases of its containers as dumps, their volumes and the images no registry has. */
@@ -62,7 +62,7 @@ final class Modes
     {
         return match ($mode) {
             self::WORDPRESS => 'the whole site without caches, and its database',
-            self::LARAVEL => $deployed ? 'storage and .env (the code comes with the next deployment), and the database' : 'the whole site without node_modules, and the database',
+            self::LARAVEL => $deployed ? 'storage, .env and what the release shares (the code comes with the next deployment), and the database' : 'the whole site without node_modules, and the database',
             self::DOCKER => 'the site with its compose files, the databases of its containers, their volumes, and images no registry has',
             self::SITE => 'the whole directory of the site',
             self::CUSTOM => 'only what is listed',
