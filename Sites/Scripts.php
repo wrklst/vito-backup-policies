@@ -446,7 +446,8 @@ final class Scripts
             echo "\$1" >> "\$R/stopped"
         }
 
-        # 2. The files: what the backup has replaces what is there.
+        # 2. The files: what the backup has replaces what is there. Files are compared by their content: one that was
+        #    changed without changing its size and time would be left as it is otherwise.
         if [ "\$WHAT" = all ] || [ "\$WHAT" = files ]; then
             while IFS= read -r P; do [ -z "\$P" ] || stop_project "\$P"; done < <(line PROJECT)
             if [ "\$FILESET" = whole ]; then
@@ -456,7 +457,7 @@ final class Scripts
                 # and is not taken away from the site either.
                 PROTECT=()
                 while IFS= read -r LEFT_OUT; do [ -z "\$LEFT_OUT" ] || PROTECT+=("--exclude=/\$LEFT_OUT"); done < <(line EXCLUDE)
-                sudo rsync -a --delete "\${PROTECT[@]}" "\$R/stage/files/" "\$SITE/" || fail "The files could not be put back."
+                sudo rsync -a --checksum --delete "\${PROTECT[@]}" "\$R/stage/files/" "\$SITE/" || fail "The files could not be put back."
                 sudo chown -R -h {$user}:{$user} "\$SITE"
             elif [ "\$FILESET" = parts ]; then
                 while IFS= read -r REL; do
@@ -465,9 +466,9 @@ final class Scripts
                     say "Putting \$REL back"
                     sudo mkdir -p "\$(dirname "\$SITE/\$REL")"
                     if sudo test -d "\$R/stage/files/\$REL"; then
-                        sudo rsync -a --delete "\$R/stage/files/\$REL/" "\$SITE/\$REL/" || fail "\$REL could not be put back."
+                        sudo rsync -a --checksum --delete "\$R/stage/files/\$REL/" "\$SITE/\$REL/" || fail "\$REL could not be put back."
                     else
-                        sudo rsync -a "\$R/stage/files/\$REL" "\$SITE/\$REL" || fail "\$REL could not be put back."
+                        sudo rsync -a --checksum "\$R/stage/files/\$REL" "\$SITE/\$REL" || fail "\$REL could not be put back."
                     fi
                     sudo chown -R -h {$user}:{$user} "\$SITE/\$REL"
                 done < <(line PART)
@@ -479,7 +480,7 @@ final class Scripts
                 [[ "\$N" =~ ^[0-9]+\$ ]] && [[ "\$TO" = /* ]] && [[ "\$TO" != *..* ]] || fail "The archive names a path that is no path: \$TO"
                 say "Putting \$TO back"
                 sudo mkdir -p "\$(dirname "\$TO")"
-                if sudo test -d "\$R/stage/extra/\$N"; then sudo rsync -a --delete "\$R/stage/extra/\$N/" "\$TO/"; else sudo rsync -a "\$R/stage/extra/\$N" "\$TO"; fi || fail "\$TO could not be put back."
+                if sudo test -d "\$R/stage/extra/\$N"; then sudo rsync -a --checksum --delete "\$R/stage/extra/\$N/" "\$TO/"; else sudo rsync -a --checksum "\$R/stage/extra/\$N" "\$TO"; fi || fail "\$TO could not be put back."
             done < <(line EXTRA)
             while IFS= read -r ENTRY; do
                 [ -n "\$ENTRY" ] || continue
@@ -488,7 +489,7 @@ final class Scripts
                 say "Putting the volume \$VOLUME back"
                 sudo docker volume inspect "\$VOLUME" > /dev/null 2>&1 || sudo docker volume create "\$VOLUME" > /dev/null || fail "The volume \$VOLUME could not be created."
                 TO=\$(sudo docker volume inspect -f '{{.Mountpoint}}' "\$VOLUME")
-                sudo rsync -a --delete "\$R/stage/docker/volumes/\$VOLUME/" "\$TO/" || fail "The volume \$VOLUME could not be put back."
+                sudo rsync -a --checksum --delete "\$R/stage/docker/volumes/\$VOLUME/" "\$TO/" || fail "The volume \$VOLUME could not be put back."
             done < <(line VOLUME)
             while IFS= read -r ENTRY; do
                 [ -n "\$ENTRY" ] || continue
@@ -496,7 +497,7 @@ final class Scripts
                 TO=\${ENTRY#*:*:}
                 [[ "\$N" =~ ^[0-9]+\$ ]] && [[ "\$TO" = /* ]] && [[ "\$TO" != *..* ]] || fail "The archive names a folder that is no folder: \$TO"
                 say "Putting \$TO back"
-                if sudo test -d "\$R/stage/docker/binds/\$N"; then sudo rsync -a --delete "\$R/stage/docker/binds/\$N/" "\$TO/"; else sudo rsync -a "\$R/stage/docker/binds/\$N" "\$TO"; fi || fail "\$TO could not be put back."
+                if sudo test -d "\$R/stage/docker/binds/\$N"; then sudo rsync -a --checksum --delete "\$R/stage/docker/binds/\$N/" "\$TO/"; else sudo rsync -a --checksum "\$R/stage/docker/binds/\$N" "\$TO"; fi || fail "\$TO could not be put back."
             done < <(line BIND)
             while IFS= read -r ENTRY; do
                 [ -n "\$ENTRY" ] || continue
